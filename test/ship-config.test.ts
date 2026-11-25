@@ -16,6 +16,14 @@ describe('harnessPackaging', () => {
     expect(c.asarUnpack).toContain('**/node_modules/@lloyal-labs/lloyal.node*/**');
   });
 
+  it('unpacks a speech engine the harness installed, for the same reason', () => {
+    // `sherpa-onnx-node` finds its addon in a sibling platform package, and that addon finds its own dylibs beside
+    // it, so both packages have to be real directories. A harness that installed neither loses nothing: the pattern
+    // matches no file.
+    const c = harnessPackaging({ ...identity, ...unsigned });
+    expect(c.asarUnpack).toContain('**/node_modules/sherpa-onnx-*/**');
+  });
+
   it('rebuilds nothing: the binaries are prebuilt', () => {
     expect(harnessPackaging({ ...identity, ...unsigned }).npmRebuild).toBe(false);
   });
