@@ -43,6 +43,7 @@ const WORKSPACE_PACKAGES: Record<string, string> = {
   '@lloyal-labs/media': 'packages/media',
   '@lloyal-labs/binding': 'packages/binding',
   '@lloyal-labs/host': 'packages/host',
+  '@lloyal-labs/live': 'packages/live',
   // The two packages step 4 split out of the targets. A generated app imports `ui` from `src/ui`
   // and `desktop` from its Electron entry, so without these `link-local` leaves them resolving to
   // the registry — where neither has ever been published.
@@ -51,6 +52,8 @@ const WORKSPACE_PACKAGES: Record<string, string> = {
   '@lloyal-labs/web-ability': 'packages/abilities/web',
   '@lloyal-labs/corpus-ability': 'packages/abilities/corpus',
   '@lloyal-labs/documents-ability': 'packages/abilities/documents',
+  '@lloyal-labs/media-ability': 'packages/abilities/media',
+  '@lloyal-labs/conversation-ability': 'packages/abilities/conversation',
   '@lloyal-labs/wikipedia-ability': 'packages/abilities/wikipedia',
 };
 /**
