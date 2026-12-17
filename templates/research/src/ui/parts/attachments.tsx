@@ -12,16 +12,16 @@ import { useLightbox } from "./Lightboxes.js";
 import { untranscribedNotice } from "../presentation.js";
 import { color, font, shadow } from "../theme.js";
 
-/** A HINT for the file picker, not a gate — drag-and-drop and paste bypass it,
+/** A HINT for the file picker, not a gate: drag-and-drop and paste bypass it,
  *  and the host's ingress is the only thing that decides what is admitted.
  *  Enumerating types here would be a second copy of a question the bytes
- *  answer — and wrong in both directions (the ingress converts and admits
+ *  answer, and wrong in both directions (the ingress converts and admits
  *  webp, heic and tiff happily). */
 const ATTACH_TYPES = "image/*,application/pdf,video/*";
 
 /** An attachment is admitted the moment it is picked: the bytes cross HTTP
  *  once, the host normalizes an image or reads a document, and the tray shows
- *  the ADMITTED thing — an image's admitted pixels, a document's first page —
+ *  the ADMITTED thing (an image's admitted pixels, a document's first page)
  *  rather than a local preview that may not be what the model gets. Submit
  *  then carries roots only, and a refused file says so before the question
  *  is even written. A removed attachment leaves an unreferenced blob behind,
@@ -83,8 +83,8 @@ export function useAttachments(): Attachments {
 
   // No size check here: the host bounds an upload in size and in time, and a second opinion in the view
   // would only drift from the one that counts.
-  /** Takes anything File-shaped so the picker, the clipboard and a drop feed ONE path
-   *  — a second attach path is how they drift. */
+  /** Takes anything File-shaped so the picker, the clipboard and a drop feed ONE path:
+   *  a second attach path is how they drift. */
   const attach = (files: ArrayLike<File> | null): void => {
     setError("");
     // Copy the list BEFORE resetting the picker: a FileList is live, and
@@ -127,8 +127,8 @@ export function useAttachments(): Attachments {
           } : a)));
         } catch (err) {
           if (work.signal.aborted) return;   // removed while it worked: there is nothing left to say it failed on
-          // The host's own message — 413 too large, 408 too slow, 400 not
-          // admitted — beats anything invented here.
+          // The host's own message (413 too large, 408 too slow, 400 not
+          // admitted) beats anything invented here.
           const message = err instanceof Error ? err.message : "Upload failed.";
           setItems((prev) => prev.map((a) => (a.id === id ? { id, name: file.name, status: "failed", error: message, video: isVideo } : a)));
         } finally {
@@ -147,7 +147,7 @@ export function useAttachments(): Attachments {
   /** Paste is the shortest road from a screenshot to a question. The clipboard
    *  hands over the same File objects the picker does, so it feeds `attach`
    *  rather than growing a second path. Only image, video and PDF items are
-   *  taken, and the default is prevented only when one was — otherwise a paste
+   *  taken, and the default is prevented only when one was; otherwise a paste
    *  carrying text would silently lose it. */
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>): void => {
     const files = Array.from(e.clipboardData?.items ?? [])
@@ -160,11 +160,11 @@ export function useAttachments(): Attachments {
   };
 
   /** Drop is the third road in, and it feeds the same `attach`. Only a file
-   *  drag lights the place up — dragging selected text must not look like
+   *  drag lights the place up: dragging selected text must not look like
    *  it will attach something. */
   const dragged = (e: DragEvent<HTMLDivElement>): boolean => e.dataTransfer.types.includes("Files");
 
-  // A file dropped anywhere else would navigate the window to it — a blank app
+  // A file dropped anywhere else would navigate the window to it: a blank app
   // on desktop, the file itself in a browser. Swallowing both events app-wide
   // makes a stray drop do nothing, and `dragover` is also what MAKES the
   // place a valid drop target.
@@ -278,7 +278,7 @@ export const admittedRoots = (items: readonly Attached[]): Attachment[] =>
     return root ? [root] : [];
   });
 
-/** A page with a folded corner — the document chip's glyph. */
+/** A page with a folded corner: the document chip's glyph. */
 export function DocGlyph(): ReactElement {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -314,7 +314,7 @@ function VideoChip({ img }: { img: Attached }): ReactElement {
   );
 }
 
-/** A strip of film — a video's glyph in a chip that could not attach it. */
+/** A strip of film: a video's glyph in a chip that could not attach it. */
 function FilmGlyph(): ReactElement {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
