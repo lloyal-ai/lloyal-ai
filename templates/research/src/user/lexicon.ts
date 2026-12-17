@@ -31,8 +31,9 @@ export function* openLexicon(store: SettingsStore): Operation<Lexicon> {
   let settings = yield* store.read();
   const entries = (): readonly LexiconEntry[] => settings.transcription.entries;
   const save = function* (next: readonly LexiconEntry[]): Operation<void> {
-    settings = { ...settings, transcription: { entries: [...next] } };
-    yield* store.set(settings);
+    const nextSettings = { ...settings, transcription: { entries: [...next] } };
+    yield* store.set(nextSettings);
+    settings = nextSettings;
   };
   return {
     entries,
@@ -64,23 +65,25 @@ export function replace(entries: readonly LexiconEntry[], text: string): { text:
   const pairs = entries.flatMap((entry) =>
     (entry.heardAs ?? [])
       .map((heard) => ({ heard: heard.trim(), term: entry.term.trim() }))
-      .filter(({ heard, term }) => heard !== '' && term !== '' && heard !== term));
-  // A longer spelling first: "l oil" before "oil", so the phrase wins over its own last word.
+      .filter(({ heard, term }) => heard !== '' && term !== '' && heard.toLowerCase() !== term.toLowerCase()));
+  // Longest spelling first; each spelling has one replacement, applied in one pass over the original text.
   pairs.sort((a, b) => b.heard.length - a.heard.length);
-  let replaced = 0;
-  let out = text;
+  const byHeard = new Map<string, string>();
   for (const { heard, term } of pairs) {
-    out = out.replace(phrase(heard), () => {
-      replaced++;
-      return term;
-    });
+    const key = heard.toLowerCase();
+    if (!byHeard.has(key)) byHeard.set(key, term);
   }
+  if (byHeard.size === 0) return { text, replaced: 0 };
+  const pattern = [...byHeard.keys()].sort((a, b) => b.length - a.length).map(escape).join('|');
+  const rx = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${pattern})(?![\\p{L}\\p{N}_])`, 'giu');
+  let replaced = 0;
+  const out = text.replace(rx, (match) => {
+    const term = byHeard.get(match.toLowerCase())!;
+    if (match === term) return match;
+    replaced++;
+    return term;
+  });
   return { text: out, replaced };
-}
-
-/** A whole phrase, never part of a longer word: the lookarounds keep "loyal" out of "loyalty". */
-function phrase(heard: string): RegExp {
-  return new RegExp(`(?<![\\p{L}\\p{N}_])${escape(heard)}(?![\\p{L}\\p{N}_])`, 'giu');
 }
 
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

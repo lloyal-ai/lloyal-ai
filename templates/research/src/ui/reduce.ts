@@ -62,7 +62,7 @@ const EMPTY_SYNTH: SynthState = { open: false, agentId: null, done: false, stats
  *  compile until it is given a route, so none is dropped by omission. */
 type Scope = 'session' | 'run' | 'own' | 'ignored';
 const SCOPE: Record<WorkflowEvent['type'], Scope> = {
-  'voice:capabilities': 'ignored', 'voice:progress': 'ignored', 'voice:result': 'ignored',
+  'voice:capabilities': 'session', 'voice:progress': 'ignored', 'voice:result': 'ignored',
   'voice:error': 'ignored', 'voice:cancelled': 'ignored',
   // an attaching video's conversation with the host belongs to the composer that started it
   'video:capabilities': 'ignored', 'video:progress': 'ignored', 'video:composed': 'ignored',
@@ -338,6 +338,9 @@ function sessionReduce(s: SessionState, ev: WorkflowEvent): SessionState {
 
     case 'lexicon:state':
       return { ...s, lexicon: ev.entries };
+
+    case 'voice:capabilities':
+      return { ...s, voiceCapabilities: ev.capabilities };
 
     case 'participation:toggled':
       // Any change to the filter drops a standing toast: whatever it was complaining about, the user has

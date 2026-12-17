@@ -22,11 +22,14 @@ export function lexiconCommands({ wire, lexicon }: {
   return {
     handlers: {
       *add_lexicon_term({ term, heardAs }) {
-        yield* lexicon.add(term, heardAs);
+        if (typeof term !== 'string') return;
+        if (heardAs !== undefined && (!Array.isArray(heardAs) || heardAs.some((word) => typeof word !== 'string'))) return;
+        try { yield* lexicon.add(term, heardAs); } catch { return; }
         yield* publish();
       },
       *remove_lexicon_term({ term }) {
-        yield* lexicon.remove(term);
+        if (typeof term !== 'string') return;
+        try { yield* lexicon.remove(term); } catch { return; }
         yield* publish();
       },
     },

@@ -13,6 +13,7 @@ import type { Session } from "@lloyal-labs/sdk";
 import { ContextPressure, Ctx, waitUntilSettled } from "@lloyal-labs/lloyal-agents";
 import { admitted, singleTaskPlan, OperationFailure } from "@lloyal-labs/rig";
 import type { Execution, Handlers, PlanResult, ResearchTask, Coverage } from "@lloyal-labs/rig";
+import { ATTACHMENT_SCHEME, attachmentId } from "@lloyal-labs/media";
 import type { Descriptor } from "@lloyal-labs/media";
 import type { Inputs, Research } from "../harness/research.js";
 import type { Config } from "../config.js";
@@ -369,8 +370,8 @@ export interface SubmitOptions {
 }
 
 /** A video is cited by a moment in it; the question names each attached video's address so a report can. */
-function withVideoAddresses(text: string, videos: readonly { digest: string }[]): string {
+function withVideoAddresses(text: string, videos: readonly Descriptor[]): string {
   if (videos.length === 0) return text;
-  const addressed = videos.map((v, i) => ({ n: i + 1, at: `attachment://${v.digest.replace(/^sha256:/, "").slice(0, 12)}` }));
+  const addressed = videos.map((v, i) => ({ n: i + 1, at: `${ATTACHMENT_SCHEME}${attachmentId(v)}` }));
   return `${text}\n\n${render("video-addresses", { videos: addressed })}`;
 }
