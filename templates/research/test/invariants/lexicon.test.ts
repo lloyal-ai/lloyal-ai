@@ -89,8 +89,10 @@ test("replacements run in one pass, so one rule cannot feed another", () => {
   assert.deepEqual(replace(entries, "loyal labs"), { text: "Loyal Labs Labs Inc", replaced: 2 });
 });
 
-test("a spelling already matching its term is not counted as replaced", () => {
+test("a case-only spelling is replaced with the term, and an already-correct spelling is not counted", () => {
+  assert.deepEqual(replace([{ term: "GitHub", heardAs: ["github"] }], "github"), { text: "GitHub", replaced: 1 });
   assert.deepEqual(replace([{ term: "foo", heardAs: ["FOO"] }], "foo"), { text: "foo", replaced: 0 });
+  assert.deepEqual(replace([{ term: "foo", heardAs: ["FOO"] }], "FOO"), { text: "foo", replaced: 1 });
 });
 
 test("a failed save leaves the lexicon as it was", async () => {
@@ -130,4 +132,13 @@ test("lexicon commands ignore malformed payloads and publish only on success", a
   });
   assert.equal(sent.length, 2);
   assert.deepEqual(entries, []);
+
+  const failing = lexiconCommands({
+    wire: { *send(event) { sent.push(event); } },
+    lexicon: { ...lexicon, *add() { throw new Error("disk full"); } },
+  });
+  await run(function* () {
+    yield* failing.handlers.add_lexicon_term!({ type: "add_lexicon_term", term: "x" });
+  });
+  assert.deepEqual(sent.at(-1), { type: "ui:error", message: "Your words could not be saved; the file was left as it was." });
 });

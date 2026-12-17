@@ -65,7 +65,7 @@ export function replace(entries: readonly LexiconEntry[], text: string): { text:
   const pairs = entries.flatMap((entry) =>
     (entry.heardAs ?? [])
       .map((heard) => ({ heard: heard.trim(), term: entry.term.trim() }))
-      .filter(({ heard, term }) => heard !== '' && term !== '' && heard.toLowerCase() !== term.toLowerCase()));
+      .filter(({ heard, term }) => heard !== '' && term !== '' && heard !== term));
   // Longest spelling first; each spelling has one replacement, applied in one pass over the original text.
   pairs.sort((a, b) => b.heard.length - a.heard.length);
   const byHeard = new Map<string, string>();

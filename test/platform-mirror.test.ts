@@ -21,16 +21,19 @@ const platform = createRequire(join(TEMPLATE, 'package.json'));
 describe.skipIf(!installed)('the CLI\'s mirrors of the platform', () => {
   it('DERIVED is exactly the provider rows with a derive cell, each taking what its cell selects for an empty block', () => {
     type Derive = (of: { llm: { id?: string } }) => { id?: string } | undefined;
-    const rig = platform('@lloyal-labs/rig/node') as { providers: Record<string, { derive?: Derive }> };
-    const theirs = Object.entries(rig.providers).filter((e): e is [string, { derive: Derive }] => typeof e[1].derive === 'function');
-    expect(Object.keys(DERIVED).sort()).toEqual(theirs.map(([name]) => name).sort());
-    for (const [name, row] of theirs) {
+    type Runtime = { derive?: Derive };
+    type Row = { derive?: Derive; runtimes?: Record<string, Runtime> };
+    const rig = platform('@lloyal-labs/rig/node') as { providers: Record<string, Row> };
+    const theirs = Object.entries(rig.providers).flatMap(([name, row]) =>
+      Object.values(row.runtimes ?? { single: row }).filter((runtime): runtime is Required<Runtime> => typeof runtime.derive === 'function').map((runtime) => [name, runtime] as const));
+    expect(Object.keys(DERIVED).sort()).toEqual([...new Set(theirs.map(([name]) => name))].sort());
+    for (const [name, runtime] of theirs) {
       const ours = DERIVED[name as keyof typeof DERIVED];
       if (ours.from === 'llm') {
-        expect(row.derive({ llm: {} }), `${name} with no llm`).toBeUndefined();
-        expect(row.derive({ llm: { id: 'qwen3.5-4b' } }), `${name} beside the catalog's llm`).toBeDefined();
+        expect(runtime.derive({ llm: {} }), `${name} with no llm`).toBeUndefined();
+        expect(runtime.derive({ llm: { id: 'qwen3.5-4b' } }), `${name} beside the catalog's llm`).toBeDefined();
       } else {
-        expect(row.derive({ llm: {} }), name).toEqual({ id: ours.id });
+        expect(runtime.derive({ llm: {} }), name).toEqual({ id: ours.id });
       }
     }
   });
