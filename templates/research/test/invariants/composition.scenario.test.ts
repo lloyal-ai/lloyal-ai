@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { sleep } from "effection";
+import { run, sleep } from "effection";
 import type { Operation } from "effection";
 import type { Branch } from "@lloyal-labs/sdk";
 import { Tool, parallel } from "@lloyal-labs/lloyal-agents";
@@ -505,4 +505,24 @@ test("the dev tools see that same run as one run, in the order the wire says it:
   assert.deepEqual(roles.slice(0, 2), ["recon", "recon"], "the two probes wear recon");
   assert.equal(roles[2], "planner", "the planner that follows the probes wears planner, not recon");
   assert.deepEqual(roles.slice(3, 5), ["research", "research"], "the inquiries wear research");
+});
+
+test("watchingTheSpine records findings committed by a successful fastForwardSpine", async () => {
+  const output = { read: (o: { result?: string | null }) => o.result ?? "" } as unknown as Output<string>;
+  const agent = { result: "FAST-FORWARDED-FINDING" } as unknown as Agent;
+  const strategy = research.watchingTheSpine(function* (ctx) {
+    yield* ctx.fastForwardSpine(agent);
+  }, output);
+  const ctx = {
+    get spine() { return {}; },
+    *fastForwardSpine() { return 12; },
+    *extendSpine() { return 0; },
+    keep: () => 0,
+    canFit: () => true,
+    stage: () => {},
+    spawn: () => { throw new Error("unused"); },
+    waitFor: () => { throw new Error("unused"); },
+  } as unknown as Parameters<typeof strategy.orchestrate>[0];
+  await run(() => strategy.orchestrate(ctx));
+  assert.equal(strategy.committed.get("FAST-FORWARDED-FINDING"), 1);
 });
