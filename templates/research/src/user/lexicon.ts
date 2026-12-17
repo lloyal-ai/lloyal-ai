@@ -68,17 +68,15 @@ export function replace(entries: readonly LexiconEntry[], text: string): { text:
       .filter(({ heard, term }) => heard !== '' && term !== '' && heard !== term));
   // Longest spelling first; each spelling has one replacement, applied in one pass over the original text.
   pairs.sort((a, b) => b.heard.length - a.heard.length);
-  const byHeard = new Map<string, string>();
-  for (const { heard, term } of pairs) {
-    const key = heard.toLowerCase();
-    if (!byHeard.has(key)) byHeard.set(key, term);
-  }
-  if (byHeard.size === 0) return { text, replaced: 0 };
-  const pattern = [...byHeard.keys()].sort((a, b) => b.length - a.length).map(escape).join('|');
+  if (pairs.length === 0) return { text, replaced: 0 };
+  const pattern = pairs.map(({ heard }) => `(${escape(heard)})`).join('|');
   const rx = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${pattern})(?![\\p{L}\\p{N}_])`, 'giu');
   let replaced = 0;
-  const out = text.replace(rx, (match) => {
-    const term = byHeard.get(match.toLowerCase())!;
+  const out = text.replace(rx, (...args) => {
+    const match = args[0] as string;
+    const captures = args.slice(1, 1 + pairs.length) as (string | undefined)[];
+    const index = captures.findIndex((capture) => capture !== undefined);
+    const term = pairs[index]!.term;
     if (match === term) return match;
     replaced++;
     return term;

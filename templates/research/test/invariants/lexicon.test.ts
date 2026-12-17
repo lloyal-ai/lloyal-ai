@@ -95,6 +95,11 @@ test("a case-only spelling is replaced with the term, and an already-correct spe
   assert.deepEqual(replace([{ term: "foo", heardAs: ["FOO"] }], "FOO"), { text: "foo", replaced: 1 });
 });
 
+test("unicode case matching picks the matched spelling, not lowercased text", () => {
+  assert.deepEqual(replace([{ term: "Sigma", heardAs: ["σ"] }], "ς"), { text: "Sigma", replaced: 1 });
+  assert.deepEqual(replace([{ term: "Istanbul", heardAs: ["İstanbul"] }], "İstanbul"), { text: "Istanbul", replaced: 1 });
+});
+
 test("a failed save leaves the lexicon as it was", async () => {
   let settings: UserSettings = { version: 1, transcription: { entries: [] } };
   const store: SettingsStore = {
