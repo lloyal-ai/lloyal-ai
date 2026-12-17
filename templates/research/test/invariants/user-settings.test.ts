@@ -63,3 +63,43 @@ test("an entry with no term is not a word, and the file is reported rather than 
   assert.deepEqual(await run(() => store.read()), { version: 1, transcription: { entries: [] } });
   assert.equal(problems.length, 1);
 });
+
+test("a future-version file refuses writes instead of clobbering it", async () => {
+  const root = folder();
+  const kept = JSON.stringify({ version: 2, transcription: { entries: [{ term: "kept" }] } });
+  writeFileSync(join(root, USER_SETTINGS_FILE), kept);
+  const store = fileSettingsStore(root);
+  await run(() => store.read());
+  await assert.rejects(run(() => store.set(settings)));
+  assert.equal(readFileSync(join(root, USER_SETTINGS_FILE), "utf8"), kept);
+});
+
+test("a corrupt file refuses writes instead of clobbering it", async () => {
+  const root = folder();
+  writeFileSync(join(root, USER_SETTINGS_FILE), "{ not json");
+  const store = fileSettingsStore(root);
+  await run(() => store.read());
+  await assert.rejects(run(() => store.set(settings)));
+  assert.equal(readFileSync(join(root, USER_SETTINGS_FILE), "utf8"), "{ not json");
+});
+
+test("objects without a numeric future version report unreadable, not a silent version", async () => {
+  for (const body of ["{}", "[]", '{"version":"1","transcription":{"entries":[]}}']) {
+    const root = folder();
+    writeFileSync(join(root, USER_SETTINGS_FILE), body);
+    const problems: string[] = [];
+    const store = fileSettingsStore(root, { onProblem: (problem) => problems.push(problem) });
+    assert.deepEqual(await run(() => store.read()), { version: 1, transcription: { entries: [] } });
+    assert.equal(problems.length, 1, body);
+  }
+});
+
+test("accepted terms are normalized on read, so adding the trimmed term does not create a duplicate", async () => {
+  const root = folder();
+  writeFileSync(join(root, USER_SETTINGS_FILE), JSON.stringify({
+    version: 1, transcription: { entries: [{ term: " lloyal ", heardAs: [" loyal "] }] },
+  }));
+  const store = fileSettingsStore(root);
+  const read = await run(() => store.read());
+  assert.deepEqual(read, { version: 1, transcription: { entries: [{ term: "lloyal", heardAs: ["loyal"] }] } });
+});

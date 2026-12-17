@@ -13,6 +13,7 @@
  */
 
 import type { Config } from '../config.js';
+import type { VoiceCapabilities } from '@lloyal-labs/binding';
 import type { Descriptor } from '@lloyal-labs/media';
 import type { Effort } from '../harness/budgets.js';
 import type { Reports } from '@lloyal-labs/rig';
@@ -102,6 +103,8 @@ export interface SessionState {
   /** The reader's own words for transcription, whole, as the host last said them. A session fact, not
    *  document state: the list survives every brief and edit. Empty until the host speaks. */
   lexicon: LexiconEntry[];
+  /** What transcription can do with the reader's words, once the host has described it. */
+  voiceCapabilities: VoiceCapabilities | null;
 }
 
 /** One document, whole: its identity, its content, and its run machinery.
@@ -197,6 +200,7 @@ export const initialSession: SessionState = {
   abilities: [],
   abilitiesKnown: false,
   lexicon: [],
+  voiceCapabilities: null,
 };
 
 export const initialState: AppState = {

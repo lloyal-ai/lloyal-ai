@@ -13,7 +13,7 @@
  *
  * @module
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Operation } from 'effection';
 import type { LexiconEntry } from '../protocol.js';
@@ -44,13 +44,16 @@ export interface SettingsStoreOptions {
 /** `user.json` under `root` — the installation's data root, `runner.projectRoot`. */
 export function fileSettingsStore(root: string, options: SettingsStoreOptions = {}): SettingsStore {
   const file = join(root, USER_SETTINGS_FILE);
+  let writable = true;
   return {
     *read() {
+      writable = true;
       if (!existsSync(file)) return emptySettings();
       let raw: string;
       try {
         raw = readFileSync(file, 'utf8');
       } catch {
+        writable = false;
         options.onProblem?.('unreadable');
         return emptySettings();
       }
@@ -58,33 +61,66 @@ export function fileSettingsStore(root: string, options: SettingsStoreOptions = 
       try {
         parsed = JSON.parse(raw);
       } catch {
+        writable = false;
         options.onProblem?.('unreadable');
         return emptySettings();
       }
       // A version this app does not know is not corruption: leave it for the app that wrote it.
-      if (typeof parsed === 'object' && parsed !== null && (parsed as { version?: unknown }).version !== 1) {
-        return emptySettings();
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        const version = (parsed as { version?: unknown }).version;
+        if (typeof version === 'number' && Number.isInteger(version) && version > 1) {
+          writable = false;
+          return emptySettings();
+        }
       }
       if (!isSettings(parsed)) {
+        writable = false;
         options.onProblem?.('unreadable');
         return emptySettings();
       }
-      return parsed;
+      return normalizeSettings(parsed);
     },
     *set(settings) {
+      if (!writable) throw new Error('user.json could not be read or uses a newer version; refusing to overwrite');
       const partial = `${file}.${process.pid}.partial`;
-      writeFileSync(partial, `${JSON.stringify(settings, null, 2)}\n`);
-      renameSync(partial, file);
+      try {
+        writeFileSync(partial, `${JSON.stringify(settings, null, 2)}\n`);
+        renameSync(partial, file);
+      } catch (err) {
+        rmSync(partial, { force: true });
+        throw err;
+      }
+    },
+  };
+}
+
+function normalizeSettings(settings: UserSettings): UserSettings {
+  return {
+    version: 1,
+    transcription: {
+      entries: settings.transcription.entries.map((entry) => {
+        const term = entry.term.trim();
+        const heardAs = (entry.heardAs ?? []).map((heard) => heard.trim()).filter(Boolean);
+        return { term, ...(heardAs.length > 0 ? { heardAs } : {}) };
+      }),
     },
   };
 }
 
 function isSettings(value: unknown): value is UserSettings {
-  if (typeof value !== 'object' || value === null) return false;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  if ((value as { version?: unknown }).version !== 1) return false;
   const transcription = (value as { transcription?: unknown }).transcription;
   if (typeof transcription !== 'object' || transcription === null) return false;
   const entries = (transcription as { entries?: unknown }).entries;
-  return Array.isArray(entries) && entries.every(isEntry);
+  if (!Array.isArray(entries) || !entries.every(isEntry)) return false;
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const key = entry.term.trim().toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
 }
 
 function isEntry(value: unknown): value is LexiconEntry {

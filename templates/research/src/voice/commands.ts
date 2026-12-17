@@ -13,7 +13,7 @@ import type { LexiconCommand, LexiconEvent } from '../protocol.js';
 import type { Lexicon } from '../user/lexicon.js';
 
 export function lexiconCommands({ wire, lexicon }: {
-  wire: { send(event: LexiconEvent): Operation<void> };
+  wire: { send(event: LexiconEvent | { type: 'ui:error'; message: string }): Operation<void> };
   lexicon: Lexicon;
 }): CommandGroup<LexiconCommand> {
   const publish = function* (): Operation<void> {
@@ -22,11 +22,14 @@ export function lexiconCommands({ wire, lexicon }: {
   return {
     handlers: {
       *add_lexicon_term({ term, heardAs }) {
-        yield* lexicon.add(term, heardAs);
+        if (typeof term !== 'string') return;
+        if (heardAs !== undefined && (!Array.isArray(heardAs) || heardAs.some((word) => typeof word !== 'string'))) return;
+        try { yield* lexicon.add(term, heardAs); } catch { yield* wire.send({ type: 'ui:error', message: 'Your words could not be saved; the file was left as it was.' }); return; }
         yield* publish();
       },
       *remove_lexicon_term({ term }) {
-        yield* lexicon.remove(term);
+        if (typeof term !== 'string') return;
+        try { yield* lexicon.remove(term); } catch { yield* wire.send({ type: 'ui:error', message: 'Your words could not be saved; the file was left as it was.' }); return; }
         yield* publish();
       },
     },

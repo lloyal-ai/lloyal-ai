@@ -17,8 +17,8 @@
  *  file as attached, the frames the model saw on its time slider. */
 import { useState, type CSSProperties, type ReactElement } from "react";
 import { pageFacts, resolveAsset, useAssets, useContentOrigin, useProjection, VideoCard, videoView } from "@lloyal-labs/ui";
-import type { Asset } from "@lloyal-labs/ui";
 import { representationUrl, sourceUrl } from "@lloyal-labs/media";
+import type { Asset } from "@lloyal-labs/media";
 import { color, font, radius, shadow } from "../theme.js";
 import { selectSeen, selectThreadDigests } from "../select.js";
 import { useLightbox } from "./Lightboxes.js";

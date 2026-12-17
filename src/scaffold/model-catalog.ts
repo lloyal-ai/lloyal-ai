@@ -18,7 +18,7 @@
  * (packages/rig/src/services.ts; `test/platform-mirror.test.ts` holds the two equal), vendored for the same
  * reason the catalog is: a name an ability requires that is not here is not a service the platform provides.
  */
-export const SERVICES = ['reranker', 'vision', 'embedding', 'transcription'] as const;
+export const SERVICES = ['reranker', 'vision', 'embedding', 'transcription', 'transcription-turn-detection', 'speech'] as const;
 export type Service = (typeof SERVICES)[number];
 
 /** The model roles a harness provisions: the trunk llm, and every service. */

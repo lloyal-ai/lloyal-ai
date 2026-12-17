@@ -211,7 +211,7 @@ export type LibraryEvent =
  *  every brief and edit, and what a view edits is what the next dictation is biased with. */
 export type LexiconEvent = { type: "lexicon:state"; entries: LexiconEntry[] };
 
-export type WorkflowEvent = VoiceEvent | VideoEvent | AgentEvent | BriefEvent | LibraryEvent | LexiconEvent | SettingsEvent<Config, Origin> | HostResourcesEvent;
+export type WorkflowEvent = VoiceEvent | VideoEvent | AgentEvent | BriefEvent | LibraryEvent | LexiconEvent | { type: "ui:error"; message: string } | SettingsEvent<Config, Origin> | HostResourcesEvent;
 
 // ── The small builders ───────────────────────────────────────────
 
