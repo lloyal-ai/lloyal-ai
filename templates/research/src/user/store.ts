@@ -78,7 +78,7 @@ export function fileSettingsStore(root: string, options: SettingsStoreOptions = 
         options.onProblem?.('unreadable');
         return emptySettings();
       }
-      return parsed;
+      return normalizeSettings(parsed);
     },
     *set(settings) {
       if (!writable) throw new Error('user.json could not be read or uses a newer version; refusing to overwrite');
@@ -90,6 +90,19 @@ export function fileSettingsStore(root: string, options: SettingsStoreOptions = 
         rmSync(partial, { force: true });
         throw err;
       }
+    },
+  };
+}
+
+function normalizeSettings(settings: UserSettings): UserSettings {
+  return {
+    version: 1,
+    transcription: {
+      entries: settings.transcription.entries.map((entry) => {
+        const term = entry.term.trim();
+        const heardAs = (entry.heardAs ?? []).map((heard) => heard.trim()).filter(Boolean);
+        return { term, ...(heardAs.length > 0 ? { heardAs } : {}) };
+      }),
     },
   };
 }

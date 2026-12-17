@@ -42,7 +42,7 @@ export function* openLexicon(store: SettingsStore): Operation<Lexicon> {
       const clean = term.trim();
       if (!clean) return;
       const heard = merge([], heardAs ?? []);
-      const at = entries().findIndex((entry) => entry.term.toLowerCase() === clean.toLowerCase());
+      const at = entries().findIndex((entry) => entry.term.trim().toLowerCase() === clean.toLowerCase());
       const next = at < 0
         ? [...entries(), { term: clean, ...(heard.length > 0 ? { heardAs: heard } : {}) }]
         : entries().map((entry, i) => {
@@ -54,7 +54,7 @@ export function* openLexicon(store: SettingsStore): Operation<Lexicon> {
     },
     *remove(term) {
       const clean = term.trim().toLowerCase();
-      yield* save(entries().filter((entry) => entry.term.toLowerCase() !== clean));
+      yield* save(entries().filter((entry) => entry.term.trim().toLowerCase() !== clean));
     },
   };
 }

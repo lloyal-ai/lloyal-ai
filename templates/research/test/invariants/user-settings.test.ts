@@ -93,3 +93,13 @@ test("objects without a numeric future version report unreadable, not a silent v
     assert.equal(problems.length, 1, body);
   }
 });
+
+test("accepted terms are normalized on read, so adding the trimmed term does not create a duplicate", async () => {
+  const root = folder();
+  writeFileSync(join(root, USER_SETTINGS_FILE), JSON.stringify({
+    version: 1, transcription: { entries: [{ term: " lloyal ", heardAs: [" loyal "] }] },
+  }));
+  const store = fileSettingsStore(root);
+  const read = await run(() => store.read());
+  assert.deepEqual(read, { version: 1, transcription: { entries: [{ term: "lloyal", heardAs: ["loyal"] }] } });
+});

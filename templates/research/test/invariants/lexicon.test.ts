@@ -147,3 +147,13 @@ test("lexicon commands ignore malformed payloads and publish only on success", a
   });
   assert.deepEqual(sent.at(-1), { type: "ui:error", message: "Your words could not be saved; the file was left as it was." });
 });
+
+test("adding a term matches an existing term even if the store returned it untrimmed", async () => {
+  const settings: UserSettings = { version: 1, transcription: { entries: [{ term: " lloyal ", heardAs: ["loyal"] }] } };
+  const store: SettingsStore = { *read() { return settings; }, *set(next) { Object.assign(settings, next); } };
+  await run(function* () {
+    const words = yield* openLexicon(store);
+    yield* words.add("lloyal", ["loyal"]);
+    assert.deepEqual(words.entries(), [{ term: " lloyal ", heardAs: ["loyal"] }]);
+  });
+});
