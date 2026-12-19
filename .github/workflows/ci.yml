@@ -130,6 +130,40 @@ jobs:
           node ../bin/run.js install lloyal/web
           npx tsc --noEmit
 
+  # The research template as a developer gets it: scaffolded, its abilities vendored from the signed channel,
+  # installed from the registry. Its three projects typecheck, its own tests pass, and both views build. Those
+  # tests are the template's promises (a call's turns, clauses and tasks among them), held here against the
+  # platform as published rather than a linked workspace. Windows is not among the runners: the template's
+  # speech engine has not been run there.
+  research-scaffold:
+    name: Research scaffold (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: node bin/run.js new smoke --yes --targets cli,desktop,web --template research
+      - name: Install, typecheck and test the scaffold
+        shell: bash
+        run: |
+          cd smoke
+          npm install
+          npm run typecheck
+          npm test
+      - name: Both views build
+        shell: bash
+        run: |
+          cd smoke
+          npx vite build --config targets/web/vite.web.config.ts
+          npm run build:desktop
+
   # `lloyal publish` needs a registered publisher, so CI cannot run it end to end
   # — which is exactly how a broken `npm pack` shipped in the PR that fixed the
   # other two call sites: the import landed, the call site did not, and no test
