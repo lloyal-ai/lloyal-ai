@@ -9,7 +9,7 @@ import { reduce, initialState, type AppState } from '../../src/ui/state.js';
 import type { WorkflowEvent } from '../../src/protocol.js';
 import {
   DOC_PHASES, selectAnswer, selectControls, selectEtaTasks, selectLive, selectMarks, selectMoment, selectReviewing,
-  selectRunDepth, selectRunTitle, selectSections, selectStatus, selectTitle, selectProbes, selectOutlineDraft,
+  selectRunDepth, selectRunTitle, selectSections, selectStatus, selectTitle, selectProbes, selectOutlineDraft, selectMeeting,
 } from '../../src/ui/select.js';
 
 const fold = (events: WorkflowEvent[], from: AppState = initialState): AppState =>
@@ -463,4 +463,33 @@ test('a root answer closes the settling pass: the answer shows, not what the set
   ]);
   assert.equal(selectAnswer(s)?.body, 'FINDINGS AS WRITTEN');
   assert.equal(selectAnswer(s)?.streaming, false);
+});
+
+test("a call over a brief parked mid-planning: the meeting's sub-agents are the meeting's, and the parked brief is left as it was", () => {
+  const parked = fold([
+    { type: 'query', docId: A, query: 'Q1', warm: false } as WorkflowEvent,
+    { type: 'plan:start', query: 'Q1', mode: 'flat' } as WorkflowEvent,
+    PLAN,
+  ]);
+  assert.equal(parked.runDocId, A, 'the parked plan keeps its run document');
+  const s = fold([
+    { type: 'meeting:open' } as WorkflowEvent,
+    { type: 'meeting:task', task: 1, words: 'find the paper', state: 'delegated' } as WorkflowEvent,
+    { type: 'agent:spawn', agentId: 9, parentAgentId: 0, key: 'task-1' } as WorkflowEvent,
+    { type: 'agent:tool_call', agentId: 9, tool: 'web_search', args: '{"query":"the paper"}' } as WorkflowEvent,
+  ], parked);
+  const [agent] = selectMeeting(s)!.agents;
+  assert.equal(agent?.id, 9, 'the sub-agent is seated on its task in the meeting');
+  assert.notEqual(agent?.verb, 'waiting for room');
+  assert.equal(s.documents.get(A), parked.documents.get(A), 'the parked brief is untouched');
+});
+
+test("what transcription can do with the reader's words is a session fact, as the host last described it", () => {
+  const steered = { enabled: true, bias: 'decode' };
+  const s = fold([
+    { type: 'voice:capabilities', capabilities: { enabled: true, bias: 'prompt' } } as WorkflowEvent,
+    { type: 'voice:capabilities', capabilities: steered } as WorkflowEvent,
+  ]);
+  assert.deepEqual(s.session.voiceCapabilities, steered);
+  assert.equal(initialState.session.voiceCapabilities, null, 'nothing is known until the host has said');
 });

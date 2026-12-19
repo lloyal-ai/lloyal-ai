@@ -131,7 +131,7 @@ test("reopen restores the document; a warm ask stages it again; a cold submit do
   assert.deepEqual(rootPrefills(run.trace), []);
 });
 
-test("a model with no projector: the documents ability is refused by the block it needs, the harness starts, and the question still completes", async () => {
+test("a model with no projector: the documents and media abilities are refused by the block they need, the harness starts, and the question still completes", async () => {
   const { store, doc } = plant();
   const run = await runHarness({
     attachmentStore: store,
@@ -142,10 +142,14 @@ test("a model with no projector: the documents ability is refused by the block i
       { on: (ev) => ev.type === "complete" },   // the boot's toast is expected here, so it is not the stop
     ],
   });
-  // `documents` declares `vision` (its page tool projects pages), so without the block it does not enable — and the
-  // diagnostic names the block, not a projector. Nothing else complains: a document needs no sight to ride the question.
+  // `documents` declares `vision` (its page tool projects pages) and `media` declares it (its tools put pictures in front
+  // of the model), so without the block neither enables — and each diagnostic names the block, not a projector. Nothing
+  // else complains: a document needs no sight to ride the question.
   const toasts = run.events.filter((e): e is Extract<WorkflowEvent, { type: "ui:error" }> => e.type === "ui:error").map((e) => e.message);
-  assert.deepEqual(toasts, ["documents ability disabled: documents requires `vision`, which is not configured — add `model.vision` to harness.yml"]);
+  assert.deepEqual(toasts, [
+    "documents ability disabled: documents requires `vision`, which is not configured — add `model.vision` to harness.yml",
+    "media ability disabled: media requires `vision`, which is not configured — add `model.vision` to harness.yml",
+  ]);
   assert.ok(run.events.some((e) => e.type === "complete"), run.events.map((e) => e.type).join(" → "));
 });
 

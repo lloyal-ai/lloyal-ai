@@ -1,0 +1,2 @@
+<% layout("./framed", { writesTheAnswer: true }) %>
+Your work on this task ends here. Hand in what you found with `<%= it.tool %>`, and nothing else: the answer to the task as you would tell it to a colleague, with the facts it rests on, such as names, numbers, dates and places. If you did not find the answer, say so plainly and say what you did find. Someone else will say it aloud, so write plain sentences, with no lists, headings or links. Be brief: the shortest report that answers the task is the best one, and it may never run past <%= it.budget %> words.

@@ -1,0 +1,6 @@
+<%~ [
+  "[For you alone, never said aloud: work you handed over has come back.]",
+  `What it was asked: ${it.task}`,
+  `What it found:\n${it.findings}`,
+  `[${it.movedOn ? "The talk has moved on since they asked." : "They are waiting for this."} Tell them now. Do not call a tool.]`,
+].join("\n\n") %>

@@ -1,0 +1,5 @@
+<% const at = it.running.map((t) => `sub-agent ${t.n}, at work for ${t.seconds} seconds on "${t.task}"`) %>
+<%~ [
+  `[For you alone, never said aloud: ${at.join("; ")}.]`,
+  it.said,
+].join("\n\n") %>

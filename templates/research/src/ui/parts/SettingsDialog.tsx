@@ -1,31 +1,26 @@
 /** The reader's own settings, over the app: one modal, groups down its left, the chosen group's work to the
- *  right. Transcription is first because it is the one thing here today; the rail takes more groups without
- *  changing the shape.
+ *  right. A group is a row in `GROUPS` and a section of its own; the rail takes more without changing the shape.
  *
  * Mounted only while it is open, so the browser's own modal (`showModal`) owns the focus trap, the backdrop and
  * Escape, and the control that opened it has its focus back on the way out. Nothing here is stored: the words
  * are a projection of the session's lexicon, and every edit is a command the host answers with the whole list. */
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
-import { useProjection, useSend } from "@lloyal-labs/ui";
+import { useProjection, useReadAloud, useSend } from "@lloyal-labs/ui";
 import type { Command } from "../../protocol.js";
 import { selectLexicon, selectVoiceCapabilities } from "../select.js";
 import { color, font, radius, shadow } from "../theme.js";
 
-/** What the reader came to change. One today; a group is a row here and a section to the right. */
-type Group = "transcription";
-
-const GROUPS: readonly { id: Group; title: string }[] = [
-  { id: "transcription", title: "Transcription" },
-];
+/** What the reader came to change: a row in the rail, and the section it opens. */
+const GROUPS = [
+  { id: "transcription", title: "Transcription", Section: Transcription },
+  { id: "live", title: "Live", Section: Live },
+] as const;
+type Group = (typeof GROUPS)[number]["id"];
 
 export function SettingsDialog({ onClose }: { onClose(): void }): ReactElement {
-  const send = useSend<Command>();
-  const entries = useProjection(selectLexicon);
-  const capabilities = useProjection(selectVoiceCapabilities);
   const [group, setGroup] = useState<Group>("transcription");
-  const [term, setTerm] = useState("");
-  const [heard, setHeard] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const { title, Section } = GROUPS.find((item) => item.id === group)!;
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -34,25 +29,6 @@ export function SettingsDialog({ onClose }: { onClose(): void }): ReactElement {
     element.showModal();
     return () => { element.close(); opener?.focus(); };
   }, []);
-
-  const add = (): void => {
-    const clean = term.trim();
-    if (!clean) return;
-    const heardAs = heard.split(",").map((word) => word.trim()).filter(Boolean);
-    send({ type: "add_lexicon_term", term: clean, ...(heardAs.length > 0 ? { heardAs } : {}) });
-    setTerm("");
-    setHeard("");
-  };
-
-  const lede = capabilities === null
-    ? "Words your speech recognition should get right. They are suggested to the model, then put right in the text."
-    : capabilities.enabled === false
-      ? "Transcription is not set up for this app."
-      : capabilities.bias === "none"
-        ? "Words your speech recognition should get right. This transcriber cannot be steered with them, but they are still put right in the text."
-        : capabilities.bias === "decode"
-          ? "Words your speech recognition should get right. They are biased at decode time, then put right in the text."
-          : "Words your speech recognition should get right. They are suggested to the model, then put right in the text.";
 
   return (
     <dialog
@@ -78,55 +54,110 @@ export function SettingsDialog({ onClose }: { onClose(): void }): ReactElement {
           ))}
         </nav>
 
-        <section style={S.body} aria-label="Transcription settings">
+        <section style={S.body} aria-label={`${title} settings`}>
           <header style={S.head}>
-            <h2 style={S.title}>Transcription</h2>
+            <h2 style={S.title}>{title}</h2>
             <button type="button" style={S.close} onClick={onClose} title="Close settings" aria-label="Close settings">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
             </button>
           </header>
-          <p style={S.lede}>{lede}</p>
-
-          {entries.length === 0 ? (
-            <p style={S.empty}>Nothing yet. Add a name, a product, or a piece of jargon.</p>
-          ) : (
-            <ul style={S.list}>
-              {entries.map((entry, index) => (
-                <li key={`${entry.term}-${index}`} style={S.row}>
-                  <span style={S.word}>
-                    <span style={S.term}>{entry.term}</span>
-                    {entry.heardAs !== undefined && entry.heardAs.length > 0 && (
-                      <span style={S.heard}>also heard as {entry.heardAs.join(", ")}</span>
-                    )}
-                  </span>
-                  <button
-                    type="button" style={S.remove}
-                    title={`Remove ${entry.term}`} aria-label={`Remove ${entry.term}`}
-                    onClick={() => send({ type: "remove_lexicon_term", term: entry.term })}
-                  >
-                    Remove
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <form style={S.add} onSubmit={(event) => { event.preventDefault(); add(); }}>
-            <input
-              style={S.input} value={term} placeholder="Word or name" aria-label="Word or name"
-              onChange={(event) => setTerm(event.target.value)}
-            />
-            <input
-              style={S.input} value={heard} placeholder="Also heard as (comma separated)" aria-label="Also heard as"
-              onChange={(event) => setHeard(event.target.value)}
-            />
-            <button type="submit" style={S.submit} disabled={term.trim() === ""}>Add</button>
-          </form>
+          <Section />
         </section>
       </div>
     </dialog>
+  );
+}
+
+/** The words speech recognition should get right. */
+function Transcription(): ReactElement {
+  const send = useSend<Command>();
+  const entries = useProjection(selectLexicon);
+  const capabilities = useProjection(selectVoiceCapabilities);
+  const [term, setTerm] = useState("");
+  const [heard, setHeard] = useState("");
+
+  const add = (): void => {
+    const clean = term.trim();
+    if (!clean) return;
+    const heardAs = heard.split(",").map((word) => word.trim()).filter(Boolean);
+    send({ type: "add_lexicon_term", term: clean, ...(heardAs.length > 0 ? { heardAs } : {}) });
+    setTerm("");
+    setHeard("");
+  };
+
+  const lede = capabilities === null
+    ? "Words your speech recognition should get right. They are suggested to the model, then put right in the text."
+    : capabilities.enabled === false
+      ? "Transcription is not set up for this app."
+      : capabilities.bias === "none"
+        ? "Words your speech recognition should get right. This transcriber cannot be steered with them, but they are still put right in the text."
+        : capabilities.bias === "decode"
+          ? "Words your speech recognition should get right. They are biased at decode time, then put right in the text."
+          : "Words your speech recognition should get right. They are suggested to the model, then put right in the text.";
+
+  return (
+    <>
+      <p style={S.lede}>{lede}</p>
+
+      {entries.length === 0 ? (
+        <p style={S.empty}>Nothing yet. Add a name, a product, or a piece of jargon.</p>
+      ) : (
+        <ul style={S.list}>
+          {entries.map((entry, index) => (
+            <li key={`${entry.term}-${index}`} style={S.row}>
+              <span style={S.word}>
+                <span style={S.term}>{entry.term}</span>
+                {entry.heardAs !== undefined && entry.heardAs.length > 0 && (
+                  <span style={S.heard}>also heard as {entry.heardAs.join(", ")}</span>
+                )}
+              </span>
+              <button
+                type="button" style={S.remove}
+                title={`Remove ${entry.term}`} aria-label={`Remove ${entry.term}`}
+                onClick={() => send({ type: "remove_lexicon_term", term: entry.term })}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form style={S.add} onSubmit={(event) => { event.preventDefault(); add(); }}>
+        <input
+          style={S.input} value={term} placeholder="Word or name" aria-label="Word or name"
+          onChange={(event) => setTerm(event.target.value)}
+        />
+        <input
+          style={S.input} value={heard} placeholder="Also heard as (comma separated)" aria-label="Also heard as"
+          onChange={(event) => setHeard(event.target.value)}
+        />
+        <button type="submit" style={S.submit} disabled={term.trim() === ""}>Add</button>
+      </form>
+    </>
+  );
+}
+
+/** What the app says aloud, and in whose voice. */
+function Live(): ReactElement {
+  const aloud = useReadAloud();
+  return (
+    <>
+      <p style={S.lede}>Answers can be read aloud. Listen sits beside Copy on every answer.</p>
+      {aloud.enabled === false && <p style={S.empty}>Reading aloud is not set up for this app.</p>}
+      <ul style={S.list}>
+        <li style={S.row}>
+          <span style={S.word}>
+            <span style={S.term}>Alba</span>
+            <span style={S.heard}>
+              The default voice, voiced by Alba MacKenna. Shared with Kyutai&apos;s Pocket TTS under CC BY 4.0.
+            </span>
+          </span>
+        </li>
+      </ul>
+    </>
   );
 }
 

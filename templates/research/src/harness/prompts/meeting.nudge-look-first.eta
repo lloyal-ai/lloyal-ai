@@ -1,0 +1,1 @@
+Nothing has been looked up yet. Do the task with the sources' tools<% if (it.terminal) { %>, then hand in what you found with <%= it.terminal %><% } %>.

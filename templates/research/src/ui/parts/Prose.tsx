@@ -37,17 +37,21 @@ const InsideLink = createContext(false);
 /** Memoized on its props: a section keeps its parse while a sibling streams.
  *  Headings take their ids from `anchors` when given, else from `anchorPrefix`
  *  over this text alone. */
-export const Prose = memo(function Prose({ markdown: raw, anchorPrefix, anchors: given, citations }: {
+export const Prose = memo(function Prose({ markdown: raw, anchorPrefix, anchors: given, citations, scope }: {
   markdown: string;
   anchorPrefix?: string;
   anchors?: Anchor[];
   citations?: Map<string, number>;
+  /** The roots, by digest, a citation here may resolve to: what a call was handed, say. The brief's thread when
+   *  not given. Joined by newlines, so the memo holds while the roots do. */
+  scope?: string;
 }): ReactElement {
   // A cited page opens where it is cited. The thread's roots are what an
   // `attachment://` prefix may resolve to; the sidecar says which page root
   // stands for the page. Subscribed as a KEY: the memo above only holds if
   // nothing inside re-renders this on folds that changed no prop of its own.
-  const digestKey = useProjection(selectThreadDigestKey);
+  const threadKey = useProjection(selectThreadDigestKey);
+  const digestKey = scope ?? threadKey;
   const digests = useMemo(() => (digestKey ? digestKey.split("\n") : []), [digestKey]);
   const assets = useAssets(digests);
   const open = useLightbox();
