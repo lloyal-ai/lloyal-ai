@@ -178,9 +178,10 @@ Choose a run command from the generated project's `package.json`:
 Available run commands depend on the surfaces you selected during setup. Your generated README lists
 the commands for your project.
 
-The default research configuration provisions and verifies a 4B reasoning model, a 0.6B reranker, and its paired vision projector on first launch.
+The default research configuration provisions and verifies a 4B reasoning model, a 0.6B reranker, its paired vision projector, and the speech recognition, turn detection and voice a call runs on, on first launch.
 Once provisioning finishes, ask a research question. In the desktop or web app, you can edit the plan,
-attach documents, follow parallel investigations, and inspect agents in DevTools.
+attach documents, follow parallel investigations, and inspect agents in DevTools. Or press Call, and talk
+with an agent that answers while it is still thinking and sends others off to research while you talk.
 
 To make it yours, change the app's name in `src/ui/presentation.ts`, its purpose in
 `src/harness/instructions.ts`, or its models in `harness.yml`. Restart the run command after changing
@@ -233,9 +234,11 @@ services. Your agents can use these capabilities inside their existing reasoning
 | [Web](https://github.com/lloyal-ai/hdk/tree/main/packages/abilities/web) | Search the web without an API key, then read relevant passages from fetched pages. Tools: `web_search`, `fetch_page`. Optional Tavily support. |
 | [Corpus](https://github.com/lloyal-ai/hdk/tree/main/packages/abilities/corpus) | Search a local knowledge base with BM25 and reranking, find every regex match, and read exact line ranges. Tools: `search`, `grep`, `read_file`. |
 | [Documents](https://github.com/lloyal-ai/hdk/tree/main/packages/abilities/documents) | Investigate attached PDFs through extracted text, page references, and selective visual inspection of pages and figures. Tools: `search_documents`, `read_document`, `view_page`. |
+| [Media](https://github.com/lloyal-ai/hdk/tree/main/packages/abilities/media) | Look at the images and watch the videos a person shares or attaches, a span of a video at a time. Tools: `look`, `watch`. |
+| [Conversation](https://github.com/lloyal-ai/hdk/tree/main/packages/abilities/conversation) | Hold a spoken call: answer the person, hand work to sub-agents, and say what came back. Tools: `create_task`, `read_tasks`, `update_task`, `delete_task`. |
 | [Wikipedia](https://github.com/lloyal-ai/hdk/tree/main/packages/abilities/wikipedia) | Find Wikipedia articles and retrieve their structured summaries and canonical URLs. Tools: `wikipedia_search`, `wikipedia_fetch`. No API key or reranker required. |
 
-The research template installs and registers Web, Corpus, and Documents. The wiki (`basic`) template
+The research template installs and registers Web, Corpus, Documents, Media, and Conversation. The wiki (`basic`) template
 includes Wikipedia. To add an ability to another application, run its install command from the project root:
 
 ```sh
@@ -246,7 +249,7 @@ Use `lloyal/web`, `lloyal/corpus`, or `lloyal/wikipedia` to install the others.
 
 The CLI verifies the signed catalogue and bundle, checks required services, and vendors the package into
 your project. Import the ability's factory and add it to the `abilities` export in `src/app.ts`.
-Web and Corpus require a reranker; Documents requires a reranker and compatible vision service.
+Web and Corpus require a reranker; Documents requires a reranker and compatible vision service; Media requires a vision service.
 The installer can offer to add missing service configuration to `harness.yml`. Set Corpus's `corpusPath`
 setting to the local directory you want agents to search.
 
