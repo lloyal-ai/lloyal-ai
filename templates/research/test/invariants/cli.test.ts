@@ -9,14 +9,16 @@ import { renderCli } from "../../src/ui/cli.js";
 import { NOTHING_KEPT } from "../../src/ui/presentation.js";
 import type { Command, WorkflowEvent } from "../../src/protocol.js";
 
-/** What Ink asks of a terminal: a readable it can put in raw mode, and a writable with a size. */
-function terminal(): { stdin: NodeJS.ReadStream; stdout: NodeJS.WriteStream; keys: (s: string) => void; shown: () => string } {
+/** What Ink asks of a terminal: a readable it can put in raw mode, a writable with a size, and whether it is interactive. */
+function terminal(): { stdin: NodeJS.ReadStream; stdout: NodeJS.WriteStream; interactive: true; keys: (s: string) => void; shown: () => string } {
   const stdin = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => stdin, ref: () => stdin, unref: () => stdin });
   // A TTY on both sides: Ink draws frames only for a terminal, and writes a non-TTY once, at unmount.
   const stdout = Object.assign(new PassThrough(), { isTTY: true, columns: 100, rows: 30 });
   let out = "";
   stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
-  return { stdin: stdin as unknown as NodeJS.ReadStream, stdout: stdout as unknown as NodeJS.WriteStream, keys: (s) => { stdin.write(s); }, shown: () => out };
+  // Interactive, as a person's terminal is, wherever the tests run: Ink takes `CI` in the environment to mean no
+  // one is watching, and draws no frame until it unmounts.
+  return { stdin: stdin as unknown as NodeJS.ReadStream, stdout: stdout as unknown as NodeJS.WriteStream, interactive: true, keys: (s) => { stdin.write(s); }, shown: () => out };
 }
 const until = async (what: () => boolean): Promise<void> => { for (let i = 0; i < 200 && !what(); i++) await new Promise((r) => setTimeout(r, 10)); };
 

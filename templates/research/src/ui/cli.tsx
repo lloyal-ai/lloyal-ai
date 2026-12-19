@@ -9,6 +9,7 @@
  */
 import React, { useEffect, useReducer, useRef, useState } from "react";
 import { Box, Text, render, useApp, useInput } from "ink";
+import type { RenderOptions } from "ink";
 import { TextInput } from "@inkjs/ui";
 import type { EventBus } from "@lloyal-labs/binding";
 import { initialState, reduce } from "./state.js";
@@ -190,7 +191,9 @@ export function renderCli(
   bus: EventBus<WorkflowEvent>,
   dispatch: (c: Command) => void,
   bootstrap: readonly WorkflowEvent[],
-  streams: { stdin?: NodeJS.ReadStream; stdout?: NodeJS.WriteStream } = {},   // the terminal's, unless a test brings its own
+  // The terminal's, unless a test brings its own, which says too that it is interactive: Ink otherwise judges that
+  // by the environment, and draws nothing until it unmounts wherever `CI` is set.
+  streams: Pick<RenderOptions, "stdin" | "stdout" | "interactive"> = {},
 ): () => void {
   // ctrl+c is the app's to handle — it says `quit` on the wire so the harness ends and the process with it. Left
   // to Ink, ctrl+c unmounts the view and nothing tells the harness, which waits for a command that never comes.

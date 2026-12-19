@@ -24,6 +24,13 @@ describe('harnessPackaging', () => {
     expect(c.asarUnpack).toContain('**/node_modules/sherpa-onnx-*/**');
   });
 
+  it('unpacks the ONNX runtime the harness installed, for the same reason', () => {
+    // `onnxruntime-node` carries its addon and the library it loads in one folder of its own, which turn detection
+    // opens. A harness that did not install it loses nothing: the pattern matches no file.
+    const c = harnessPackaging({ ...identity, ...unsigned });
+    expect(c.asarUnpack).toContain('**/node_modules/onnxruntime-node/**');
+  });
+
   it('rebuilds nothing: the binaries are prebuilt', () => {
     expect(harnessPackaging({ ...identity, ...unsigned }).npmRebuild).toBe(false);
   });

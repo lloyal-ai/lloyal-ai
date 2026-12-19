@@ -24,6 +24,22 @@ const systemFiles = fs.readdirSync(DIR).filter((f) => f.endsWith(".system.eta"))
 const INPUTS: Record<string, Record<string, unknown>> = {
   "answer.system": {},
   "clarify": { questions: ["one?", "two?"] },
+  "meeting.system": { conversation: "how the conversation ability holds a call", date: "Saturday, 19 December 2026", time: "7:55 pm", place: "Melbourne" },   // who the agent that talks is, and when the call began, told with its first turn kept
+  "meeting.found": { task: "T", findings: "what came of it", movedOn: false },
+  "meeting.task": { tool: "report" },
+  "meeting.asked": { task: "T", words: "what the reader said" },   // a task, with the reader's own words
+  "meeting.turn": { running: [{ n: 1, task: "T", seconds: 40 }], said: "what the reader said" },
+  "meeting.update": { change: "also describe each figure" },   // a change to a task, as its sub-agent reads it
+  "meeting.greeting": {},   // what the agent is told as it picks up
+  "meeting.recovery": { budget: 120, tool: "report" },   // a sub-agent whose work is over hands in
+  "meeting.nudge-wind-up": { reason: "context", terminal: "report", words: 120 },
+  "meeting.nudge-not-yours": { tool: "web_search", create: "create_task" },
+  "meeting.nudge-note": { create: "create_task" },
+  "meeting.nudge-your-task": { terminal: "report" },
+  "meeting.shared": { described: "Report — 12 pages", unopened: 1 },   // what the reader handed over in the chat
+  "meeting.nudge-look-first": { terminal: "report" },
+  "meeting.nudge-read-once": {},   // the agent that talks reads where work stands once a turn
+  "meeting.cut": {},   // what a reply the person talked over ends with, written by the turn after it
   "inquiry.system": { preamble: "the source's preamble", takesSources: true, writesTheAnswer: false, tool: "report" },
   "plan": { query: "Q?", count: 3, date: "2026-01-01", routingKey: "ability", sources: [{ name: "web", useWhen: "for the web", toc: null }], coverage: null },
   "plan-flat": { query: "Q?", count: 3, date: "2026-01-01", routingKey: "ability", sources: [], coverage: null },
@@ -44,6 +60,54 @@ test("every prompt renders from its declared input, and reads no key the input d
     assert.ok(input, `${file} has no declared input in this table`);
     assert.doesNotThrow(() => render(file, input, { onMissing: strict }), `${file} reads a key its input does not name`);
   }
+});
+
+// a turn taken while sub-agents work says who is at work, by number, so a change to one can name it. How to
+// change, end or add to work is the conversation ability's skill, said once; said again at every turn, it read as
+// a nudge to call a tool on whatever came next.
+test("a turn taken while sub-agents work names each one at work and how long, and no tool", () => {
+  const out = render("meeting.turn", { running: [{ n: 1, task: "A", seconds: 5 }, { n: 2, task: "B", seconds: 9 }], said: "what was said" }, { onMissing: strict });
+  assert.ok(out.includes("sub-agent 1, at work for 5 seconds on \"A\"; sub-agent 2, at work for 9 seconds on \"B\""), out);
+  assert.ok(!out.includes("`"), "no tool is named");
+  assert.ok(out.endsWith("what was said"), "what the person said comes last, after every note");
+});
+
+test("a change to a task reaches its sub-agent as the change, to carry on with", () => {
+  const out = render("meeting.update", { change: "also describe each figure" }, { onMissing: strict });
+  assert.ok(out.includes("also describe each figure"));
+});
+
+// what the reader hands over in a call's chat is named to the agent that talks, so a task it hands on can name it.
+test("something handed over in a call is told to the agent as the source that reads it describes it, with how many things nothing can open", () => {
+  const both = render("meeting.shared", { described: "Report — 12 pages\nMinutes — 3 pages", unopened: 2 }, { onMissing: strict });
+  assert.ok(both.includes("Report — 12 pages\nMinutes — 3 pages"), "each readable thing, as its source describes it");
+  assert.ok(both.includes("2 things they shared nobody on this call can open yet"), "and how many cannot be opened");
+  assert.ok(both.includes("name it in the task"), "and that a task about it names it");
+  const none = render("meeting.shared", { described: "", unopened: 1 }, { onMissing: strict });
+  assert.ok(none.includes("One thing they shared nobody on this call can open yet"));
+  assert.ok(!none.includes("name it in the task"), "a task cannot be handed what nobody can open");
+  // Each line stands on its own: the template's tags do not swallow the line breaks between them.
+  const one = render("meeting.shared", { described: "4e6ce8b30350: video, 10.1 s long, its sound not transcribed", unopened: 0 }, { onMissing: strict });
+  assert.ok(one.includes("its sound not transcribed\nWhoever you hand a task about it to"), one);
+});
+
+// what the agent that talks is told, by what it is given.
+test("a finding brings the talk back to what was asked only when the talk has moved on since", () => {
+  const moved = render("meeting.found", { task: "T", findings: "F", movedOn: true }, { onMissing: strict });
+  const still = render("meeting.found", { task: "T", findings: "F", movedOn: false }, { onMissing: strict });
+  assert.ok(moved.includes("The talk has moved on since they asked.") && moved.includes("Tell them now."));
+  assert.ok(still.includes("They are waiting for this.") && !still.includes("moved on"));
+  // How to tell it is the conversation ability's: what was found carries no length and no form of its own.
+  assert.ok(!still.includes("sentences") && !still.includes("what this is about"));
+});
+
+test("the agent that talks is who the conversation ability says, told the day and the time the call began, inside the app's frame", () => {
+  const input = { conversation: "CONVERSATION.", date: "Saturday, 19 December 2026", time: "7:55 pm", place: "Melbourne" };
+  const told = "CONVERSATION.\n\nToday's date: Saturday, 19 December 2026. The call began at 7:55 pm, Melbourne time.";
+  assert.equal(render("meeting.system", input, { onMissing: strict }), told);
+  instructed("PURPOSE.", "ANSWERS.", () => {
+    assert.equal(render("meeting.system", input), `PURPOSE.\n\n${told}\n\nANSWERS.`);
+  });
 });
 
 test("at run time a missing input is reported and rendered empty — never the word undefined, never a lost run", () => {

@@ -67,6 +67,11 @@ const SCOPE: Record<WorkflowEvent['type'], Scope> = {
   // an attaching video's conversation with the host belongs to the composer that started it
   'video:capabilities': 'ignored', 'video:progress': 'ignored', 'video:composed': 'ignored',
   'video:error': 'ignored', 'video:cancelled': 'ignored',
+  // a live stream's conversation with the host belongs to the control that opened it
+  'live:capabilities': 'ignored', 'live:opened': 'ignored', 'live:closed': 'ignored', 'live:error': 'ignored',
+  // a meeting's own facts are the session's
+  'meeting:open': 'session', 'meeting:closed': 'session', 'meeting:task': 'session',
+  'meeting:participant': 'session', 'meeting:thinking': 'session', 'meeting:turn': 'session',
   'query': 'own', 'doc': 'own', 'doc:active': 'own', 'run:aborted': 'own', 'ui:error': 'own',
   'agent:trace': 'ignored', 'host:resources': 'ignored',   // the dev pane folds these itself
   // session facts
@@ -297,6 +302,12 @@ export function reduce(state: AppState, ev: WorkflowEvent): AppState {
     return session === state.session ? state : { ...state, session };
   }
   if (scope === 'run') {
+    // While a meeting is on, the run is the meeting's: its agents' events are its own, and a brief parked beneath
+    // the call (a question waiting for its answer) is left as it was, for after.
+    if (state.session.meeting) {
+      const session = meetingAgents(state.session, ev);
+      return session === state.session ? state : { ...state, session };
+    }
     const doc = state.runDocId !== null ? state.documents.get(state.runDocId) : undefined;
     if (!doc) return state; // straggler with no run — dropped
     const next = docReduce(doc, ev);
@@ -304,6 +315,32 @@ export function reduce(state: AppState, ev: WorkflowEvent): AppState {
     return ev.type === 'complete' ? { ...out, runDocId: null } : out;
   }
   return state;
+}
+
+// ── a meeting's agents ───────────────────────────────────────────
+
+const MEETING_AGENT_EVENTS: ReadonlySet<string> = new Set([
+  'agent:spawn', 'agent:produce', 'agent:tool_call', 'agent:tool_retry', 'agent:tool_result',
+  'agent:return', 'agent:recovered', 'agent:failed', 'agent:done',
+]);
+/** The task a meeting's agent was spawned for, from the key the meeting gives it; null for the agent that talks. */
+const meetingTaskOf = (key: string | undefined): number | null => {
+  const numbered = /^task-(\d+)$/.exec(key ?? '');
+  return numbered ? Number(numbered[1]) : null;
+};
+/** Every agent of a meeting keeps a timeline: an agent a task was delegated to, which the feed is drawn from, and
+ *  each turn of the agent that talks, whose reasoning and calls its row in the participants shows. */
+function meetingAgents(s: SessionState, ev: WorkflowEvent): SessionState {
+  const meeting = s.meeting;
+  if (!meeting || !MEETING_AGENT_EVENTS.has(ev.type)) return s;
+  const roster = foldAgents(meeting.roster, ev as FoldableAgentEvent, {
+    spawn: (spawned) => {
+      const task = meetingTaskOf(spawned.key);
+      return { timeline: true, taskIndex: task, taskDescription: task === null ? null : meeting.tasks[task]?.words ?? null };
+    },
+    ...PROBE,
+  });
+  return roster === meeting.roster ? s : { ...s, meeting: { ...meeting, roster } };
 }
 
 // ── session facts ────────────────────────────────────────────────
@@ -341,6 +378,20 @@ function sessionReduce(s: SessionState, ev: WorkflowEvent): SessionState {
 
     case 'voice:capabilities':
       return { ...s, voiceCapabilities: ev.capabilities };
+
+    // a meeting's own facts
+    case 'meeting:open':
+      return { ...s, meeting: { roster: emptyRoster(), tasks: {}, doing: {}, thinking: false, thinkingOffered: false, turns: {} } };
+    case 'meeting:closed':
+      return { ...s, meeting: null };
+    case 'meeting:task':
+      return s.meeting ? { ...s, meeting: { ...s.meeting, tasks: { ...s.meeting.tasks, [ev.task]: { words: ev.words, state: ev.state } } } } : s;
+    case 'meeting:participant':
+      return s.meeting ? { ...s, meeting: { ...s.meeting, doing: { ...s.meeting.doing, [ev.participant]: ev.doing } } } : s;
+    case 'meeting:thinking':
+      return s.meeting ? { ...s, meeting: { ...s.meeting, thinking: ev.on, thinkingOffered: ev.offered } } : s;
+    case 'meeting:turn':
+      return s.meeting ? { ...s, meeting: { ...s.meeting, turns: { ...s.meeting.turns, [ev.agentId]: { thinks: ev.thinks, said: ev.said, ended: ev.ended } } } } : s;
 
     case 'participation:toggled':
       // Any change to the filter drops a standing toast: whatever it was complaining about, the user has

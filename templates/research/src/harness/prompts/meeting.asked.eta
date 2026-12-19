@@ -1,0 +1,4 @@
+<%~ [
+  it.task,
+  ...(it.words ? [`What they said, in their own words: "${it.words}"`] : []),
+].join("\n\n") %>

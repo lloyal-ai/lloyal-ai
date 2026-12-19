@@ -19,6 +19,10 @@ const EMPTY_DOC: DocState = Object.freeze(emptyDoc());
 export const activeDoc = (app: AppState): DocState =>
   (app.activeDocId !== null ? app.documents.get(app.activeDocId) : undefined) ?? EMPTY_DOC;
 
+/** The shown document's id; null at the picker. What is read aloud is named under it, so the same place in
+ *  another brief is another thing. */
+export const selectDocId = (app: AppState): string | null => app.activeDocId;
+
 /** The document the live run writes into; null when no run. */
 export const runDoc = (app: AppState): DocState | null =>
   app.runDocId !== null ? app.documents.get(app.runDocId) ?? null : null;
@@ -54,6 +58,10 @@ export const selectLive = (app: AppState): boolean => {
   const d = runDoc(app);
   return d !== null && (PHASES[d.phase].live || d.ask !== null);
 };
+
+/** Whether the run holds the session, so a call waits for it: a run in flight, or a plan waiting for the reader's
+ *  yes, which starts a run on its own when its countdown ends. Read off the run's document wherever the canvas is. */
+export const selectBusy = (app: AppState): boolean => selectLive(app) || runDoc(app)?.phase === "plan_review";
 
 /** Whether the dev pane rides this wire. The ONE register exception hangs
  *  off it: with the pane docked, inquiry rows suffix the agent id the pane

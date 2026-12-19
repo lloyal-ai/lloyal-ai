@@ -4,12 +4,17 @@ model:
   llm:
     id: qwen3.5-4b
     context: 32768
-    branches: 5
+    branches: 10 # a meeting's spine, its pool's line, a turn and a helper's pool
   reranker:
     id: qwen3-reranker-0.6b-q8
   vision: {}
   transcription:
-    id: qwen3-asr-0.6b-q8
+    runner: sherpa # opens Parakeet's bundle; delete this line for a GGUF transcriber such as qwen3-asr-0.6b-q8
+    id: parakeet-tdt-0.6b-v2-int8
+  transcription-turn-detection:
+    id: smart-turn-v3.2
+  speech:
+    id: pocket-tts-2026-10-int8
 
 sources:
   outputDir: reports

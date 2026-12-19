@@ -5,7 +5,7 @@ import { color, font, radius, thinking } from "../theme.js";
 import { useAvailability, useContentOrigin, useProjection, useRecover, useSend } from "@lloyal-labs/ui";
 import type { Command } from "../../protocol.js";
 import {
-  etaOf, selectBanked, selectControls, selectEtaTasks, selectLive, selectMoment,
+  etaOf, selectBanked, selectBusy, selectControls, selectEtaTasks, selectLive, selectMoment,
   selectNotice, selectResumedAt, selectReviewing, selectRunDepth, selectRunShape, selectRunTitle,
   selectSeen, selectStatus, selectTitle,
 } from "../select.js";
@@ -16,6 +16,8 @@ import { representationUrl } from "@lloyal-labs/media";
 import { APP } from "../presentation.js";
 import { DeleteMe } from "./DeleteMe.js";
 import { SettingsDialog } from "./SettingsDialog.js";
+import { CallControl, CallError, onCall, useCall } from "./Call.js";
+import { Meeting } from "./Meeting.js";   // a call takes the canvas
 
 /** The mark, the name, a new brief, settings, and the control that puts the panel away.
  *  Collapsed, the name and the library go and the rail keeps the mark and the
@@ -169,6 +171,7 @@ function Seen(): ReactElement | null {
 function RunBar(): ReactElement {
   const send = useSend<Command>();
   const live = useProjection(selectLive);
+  const busy = useProjection(selectBusy);
   const reviewing = useProjection(selectReviewing);
   const status = useProjection(selectStatus);
   const title = useProjection(selectRunTitle);
@@ -189,7 +192,8 @@ function RunBar(): ReactElement {
   }, [live]);
   const elapsed = banked + (resumedAt !== null ? now - resumedAt : 0);
   const eta = live ? etaOf(paceFor(depth, shape), tasks, elapsed) : null;
-  const word = live && closing ? "Closing" : live && paused ? "Held" : status;
+  const calling = onCall(useCall());
+  const word = calling ? "On a call" : live && closing ? "Closing" : live && paused ? "Held" : status;
   return (
     <div style={S.runbar}>
       <span style={S.status}>
@@ -227,6 +231,7 @@ function RunBar(): ReactElement {
           </button>
         </>
       )}
+      <CallControl busy={busy} />
       {live && eta && (
         <span style={{ ...S.progress, width: `${Math.round(eta.fraction * 100)}%` }} />
       )}
@@ -250,6 +255,9 @@ export function Shell({ children, dock, library }: {
   // canvas div persists across moment swaps — so reset to the top when the
   // canvas turns over to a fresh title.
   const canvasRef = useRef<HTMLDivElement>(null);
+  // A call takes the canvas while it is on. The brief stays where it was beneath it, scroll and all, for after.
+  const call = useCall();
+  const calling = onCall(call);
   const title = useProjection(selectTitle);
   const moment = useProjection(selectMoment);
   useEffect(() => {
@@ -272,11 +280,13 @@ export function Shell({ children, dock, library }: {
       <div style={S.main}>
         <AvailabilityBanner />
         <Notice />
-        <div ref={canvasRef} style={S.canvas}>
+        <div ref={canvasRef} style={{ ...S.canvas, ...(calling ? S.away : null) }}>
           <RunBar />
+          <CallError />
           {children}
         </div>
-        <div style={S.dock}>{dock}</div>
+        <div style={{ ...S.dock, ...(calling ? S.away : null) }}>{dock}</div>
+        {calling && <Meeting call={call} />}
       </div>
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </div>
@@ -481,6 +491,8 @@ const S: Record<string, CSSProperties> = {
   },
   canvas: { flex: 1, overflowY: "auto", padding: "0 0 34px", position: "relative" },
   dock: { padding: "12px 26px 18px", borderTop: `1px solid ${color.line}`, flex: "none" },
+  /** Out of the way while a call has the canvas, and kept as it was. */
+  away: { display: "none" },
 };
 
 export const doc: CSSProperties = {

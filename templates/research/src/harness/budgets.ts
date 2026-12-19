@@ -72,6 +72,14 @@ export const BUDGETS = {
   answer: { maxTurns: 1 },
   /** A direct ask keeps whatever it has: a reaped one is recovered below the research floors. */
   direct: { minToolCalls: 0, minTokens: 0 },
+  /** a meeting's pool. A sub-agent runs for as long as its task takes, so there is no clock and no turn
+   *  cap. The context lines hold room back for the conversation to go on in and for a sub-agent that must give
+   *  way to hand in what it found, which it always does, however little it has done. */
+  meeting: {
+    context: { softLimit: 8192, hardLimit: 6144 },
+    recoveryShape: "parallel",
+    recovery: { minToolCalls: 0, minTokens: 0 },
+  },
   /** Tool calls before a report is accepted: a first report short of it is refused once, then stands. */
   evidence: 2,
 } as const;

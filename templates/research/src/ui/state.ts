@@ -17,7 +17,7 @@ import type { VoiceCapabilities } from '@lloyal-labs/binding';
 import type { Descriptor } from '@lloyal-labs/media';
 import type { Effort } from '../harness/budgets.js';
 import type { Reports } from '@lloyal-labs/rig';
-import type { DocId, Mode, LibraryEntry, Unanswered, Unsettled, LexiconEntry } from '../protocol.js';
+import type { DocId, Mode, LibraryEntry, Unanswered, Unsettled, LexiconEntry, MeetingDoing, MeetingTaskState, MeetingTurnEnd } from '../protocol.js';
 
 export type { DocId, Mode, LibraryEntry } from '../protocol.js';
 export { reduce } from './reduce.js';
@@ -105,6 +105,8 @@ export interface SessionState {
   lexicon: LexiconEntry[];
   /** What transcription can do with the reader's words, once the host has described it. */
   voiceCapabilities: VoiceCapabilities | null;
+  /** the meeting in hand. Null when no meeting is on. */
+  meeting: MeetingState | null;
 }
 
 /** One document, whole: its identity, its content, and its run machinery.
@@ -185,6 +187,22 @@ export interface AppState {
   runDocId: DocId | null;
 }
 
+/** a meeting as the view keeps it. */
+export interface MeetingState {
+  /** Its agents, as the generic fold keeps them: an agent a task was delegated to keeps a timeline. */
+  roster: AgentRoster;
+  /** The tasks it has delegated, by number. */
+  tasks: Record<number, { words: string; state: MeetingTaskState }>;
+  /** What each participant is doing now, by the name the stream gives it. */
+  doing: Record<string, MeetingDoing>;
+  /** Whether the agent that talks thinks before it answers, as the meeting last said. */
+  thinking: boolean;
+  /** Whether its model can think at all, as the meeting said; nothing is offered until it has. */
+  thinkingOffered: boolean;
+  /** Each turn of the agent that talks, by its agent: whether it thought, what of it was kept to be heard, how it ended. */
+  turns: Record<number, { thinks: boolean; said: string; ended: MeetingTurnEnd | null }>;
+}
+
 export const initialSession: SessionState = {
   phase: 'boot',
   dev: false,
@@ -201,6 +219,7 @@ export const initialSession: SessionState = {
   abilitiesKnown: false,
   lexicon: [],
   voiceCapabilities: null,
+  meeting: null,
 };
 
 export const initialState: AppState = {

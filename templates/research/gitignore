@@ -10,8 +10,11 @@ out/
 dist-web/
 release/
 
-# Model weights are fetched or dropped locally, never committed.
-models/**/*.gguf
+# Models are fetched or dropped locally, never committed, whatever their format: everything under models/
+# but the placeholders that keep its folders in a clone.
+models/**
+!models/**/
+!models/**/.gitkeep
 
 # Project-owned media content (an OCI Image Layout). `oci-layout` is committed
 # so the directory survives a clone; the mutable index, the payload, and the

@@ -86,7 +86,7 @@ const ALL_TARGETS: Target[] = ['cli', 'desktop', 'web'];
  */
 export const DEFAULT_ABILITIES: Record<TemplateKind, string[]> = {
   basic: ['lloyal/wikipedia@3.0.2'],
-  research: ['lloyal/corpus@3.0.3', 'lloyal/web@3.0.2', 'lloyal/documents@0.4.0'],
+  research: ['lloyal/corpus@3.0.3', 'lloyal/web@3.0.2', 'lloyal/documents@0.4.0', 'lloyal/media@0.1.0', 'lloyal/conversation@0.1.0'],
 };
 
 interface ScaffoldPlan {

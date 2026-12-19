@@ -1,0 +1,6 @@
+<% const lines = [
+  it.described ? `with what they say next, they shared in the chat:\n${it.described}` : "with what they say next, they shared something in the chat",
+  it.unopened > 0 ? `${it.unopened === 1 ? "One thing they shared" : `${it.unopened} things they shared`} nobody on this call can open yet.` : "",
+  it.described ? "Whoever you hand a task about it to can read it: name it in the task by its id." : "",
+].filter(Boolean) %>
+[For you alone, never said aloud: <%~ lines.join("\n") %>]

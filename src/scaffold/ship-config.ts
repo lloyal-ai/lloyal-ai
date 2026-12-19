@@ -316,9 +316,10 @@ export function harnessPackaging(input: PackagingInput): Record<string, unknown>
     // An addon and its sibling dylibs must be co-located on a real filesystem: a native library
     // cannot be opened from inside the archive, and `@loader_path` finds its siblings beside it.
     // The inference runtime always travels. A speech engine travels when the harness installed
-    // one: `sherpa-onnx-node` and the platform package its addon lives in, which match nothing
-    // in a project that has neither.
-    asarUnpack: ['**/node_modules/@lloyal-labs/lloyal.node*/**', '**/node_modules/sherpa-onnx-*/**'],
+    // one: `sherpa-onnx-node` and the platform package its addon lives in. So does the ONNX
+    // runtime turn detection opens, `onnxruntime-node`. Each matches nothing in a project that
+    // has none of them.
+    asarUnpack: ['**/node_modules/@lloyal-labs/lloyal.node*/**', '**/node_modules/sherpa-onnx-*/**', '**/node_modules/onnxruntime-node/**'],
     // The binaries are prebuilt; there is nothing here to compile.
     npmRebuild: false,
     // Refuse to finish unsigned once signing has been asked for. Without this the packager answers a

@@ -4,13 +4,16 @@
  *  resolve into, and the deliberation behind it on request. Copy and
  *  Download hand over the same markdown the run dir keeps — per document:
  *  the brief and each exchange each carry their own pair, mirroring the
- *  one-file-per-document layout on disk. */
+ *  one-file-per-document layout on disk. Listen reads the same document
+ *  aloud, where the app has a voice: its words, without its citation
+ *  numbers, code or tables. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { color, font, radius } from "../theme.js";
-import { useProjection } from "@lloyal-labs/ui";
+import { useProjection, useReadAloud } from "@lloyal-labs/ui";
+import { spokenOf } from "@lloyal-labs/ui/prose";
 import {
-  DEPTHS, SHAPES, selectAnswer, selectAsk, selectUnanswered, selectUnsettled, selectCitations, selectDepth,
-  selectExchanges, selectMarks, selectRail, selectRunShape, selectSettleProse,
+  DEPTHS, SHAPES, isBareOrdinal, selectAnswer, selectAsk, selectUnanswered, selectUnsettled, selectCitations, selectDepth,
+  selectDocId, selectExchanges, selectMarks, selectRail, selectRunShape, selectSettleProse,
   selectSourceNotes, selectTitle,
 } from "../select.js";
 import { Thinking, doc, spread } from "../parts/Shell.js";
@@ -52,6 +55,25 @@ export function Settle(): ReactElement {
     prevAskQ.current = askQ;
   }, [askQ]);
   const [copied, setCopied] = useState<string | null>(null);
+  const docId = useProjection(selectDocId);
+  const aloud = useReadAloud();
+
+  /** Listen, beside a document's Copy and Download: shown where the app has a voice, and Stop while it is this
+   *  document being read. A citation's number is a chip on the page, not a word, so it is not read. */
+  const listen = (place: string, body: string): ReactElement | null => {
+    if (aloud.enabled !== true) return null;
+    const id = `${docId ?? ""}:${place}`;
+    const mine = aloud.reading === id;
+    return (
+      <button
+        type="button" style={S.action} disabled={!aloud.available} aria-pressed={mine}
+        title={mine && aloud.error ? aloud.error : undefined}
+        onClick={() => (mine ? aloud.stop() : aloud.read(id, spokenOf(body, { omitLink: isBareOrdinal })))}
+      >
+        {mine ? (aloud.phase === "error" ? "Could not read" : "Stop") : "Listen"}
+      </button>
+    );
+  };
 
   const ordinals = useMemo(
     () => new Map(citations.map((c) => [c.url, c.ordinal])),
@@ -110,6 +132,7 @@ export function Settle(): ReactElement {
         <span style={{ flex: 1 }} />
         <button type="button" style={S.action} onClick={() => copy(answerText(answer?.body ?? "", unsettled), "a")}>{copied === "a" ? "Copied" : "Copy"}</button>
         <button type="button" style={S.action} onClick={() => download(answerText(answer?.body ?? "", unsettled), title)}>Download</button>
+        {prose && listen("a", prose)}
       </p>
       {marks.length > 0 && (
         <div style={S.marks}>
@@ -135,6 +158,7 @@ export function Settle(): ReactElement {
               <p style={S.exchangeActions}>
                 <button type="button" style={S.action} onClick={() => copy(x.body!, `e${i}`)}>{copied === `e${i}` ? "Copied" : "Copy"}</button>
                 <button type="button" style={S.action} onClick={() => download(x.body!, x.question)}>Download</button>
+                {listen(`e${i}`, x.body)}
               </p>
               <Prose markdown={x.body} anchorPrefix={`e${i}`} />
             </>
