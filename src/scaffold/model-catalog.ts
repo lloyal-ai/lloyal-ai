@@ -85,6 +85,21 @@ export const MODEL_CATALOG: readonly CatalogModel[] = [
     label: 'Qwen3-ASR 0.6B · Q8_0',
   },
   {
+    id: 'parakeet-tdt-0.6b-v2-int8',
+    role: 'transcription',
+    label: 'Parakeet TDT 0.6B v2 · int8',
+  },
+  {
+    id: 'smart-turn-v3.2',
+    role: 'transcription-turn-detection',
+    label: 'Smart Turn v3.2 · CPU',
+  },
+  {
+    id: 'pocket-tts-2026-10-int8',
+    role: 'speech',
+    label: 'Pocket TTS · October 2026 · int8',
+  },
+  {
     id: 'nomic-embed-text-v1.5-q4',
     role: 'embedding',
     label: 'nomic-embed-text v1.5 · Q4_K_M',
