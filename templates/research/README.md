@@ -308,7 +308,9 @@ each turn and how it ended, a turn's whole prompt, and the recordings as WAVs.
 
 Three models beside the reasoning model, each a block in `harness.yml`, fetched and digest-checked on first run:
 transcription on sherpa-onnx, which listens as you speak; speech, the agent's voice; and turn detection
-(`smart-turn-v3.2`), on ONNX Runtime.
+(`smart-turn-v3.2`), on ONNX Runtime. A transcription model goes with the runtime that opens it: Parakeet's
+bundle with `runner: sherpa`. To transcribe with a GGUF model such as `qwen3-asr-0.6b-q8`, delete the `runner`
+line, which leaves llama.cpp.
 
 ## How the harness works
 
