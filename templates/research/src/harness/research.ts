@@ -198,7 +198,7 @@ export function* settle(spine: Branch, ask: Inputs, plan: PlanResult, evidence: 
 function keepingReports(orchestrate: Orchestrator, output: Output<string>, tasks: readonly ResearchTask[], keep: Keep): Orchestrator {
   const keyOf = new Map<Agent, string | undefined>();   // the task each requested agent was spawned for
   const keeping = (ctx: PoolContext): PoolContext => ({
-    get spine() { return ctx.spine; },
+    ...ctx,
     *spawn(spec) {
       const agent = yield* ctx.spawn(spec);
       keyOf.set(agent, spec.key);
@@ -211,11 +211,6 @@ function keepingReports(orchestrate: Orchestrator, output: Output<string>, tasks
       if (index !== null && findings?.trim()) keep(index, tasks[index]?.description ?? "", findings);
       return final;
     },
-    extendSpine: (userContent, assistantContent) => ctx.extendSpine(userContent, assistantContent),
-    fastForwardSpine: (agent) => ctx.fastForwardSpine(agent),
-    keep: (agent) => ctx.keep(agent),
-    canFit: (tokens) => ctx.canFit(tokens),
-    stage: (attachments) => ctx.stage(attachments),
   });
   return (ctx) => orchestrate(keeping(ctx));
 }
@@ -225,9 +220,7 @@ function keepingReports(orchestrate: Orchestrator, output: Output<string>, tasks
 export function watchingTheSpine(orchestrate: Orchestrator, output: Output<string>): { orchestrate: Orchestrator; committed: Map<string, number> } {
   const committed = new Map<string, number>();   // how many times each text was committed: two inquiries can say the same words
   const watched = (ctx: PoolContext): PoolContext => ({
-    get spine() { return ctx.spine; },
-    spawn: (spec) => ctx.spawn(spec),
-    waitFor: (agent) => ctx.waitFor(agent),
+    ...ctx,
     *fastForwardSpine(agent) {
       const moved = yield* ctx.fastForwardSpine(agent);
       if (moved > 0) {
@@ -236,9 +229,6 @@ export function watchingTheSpine(orchestrate: Orchestrator, output: Output<strin
       }
       return moved;
     },
-    keep: (agent) => ctx.keep(agent),
-    canFit: (tokens) => ctx.canFit(tokens),
-    stage: (attachments) => ctx.stage(attachments),
     *extendSpine(userContent, assistantContent) {
       const grew = yield* ctx.extendSpine(userContent, assistantContent);
       if (grew > 0) committed.set(assistantContent, (committed.get(assistantContent) ?? 0) + 1);
