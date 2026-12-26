@@ -14,6 +14,8 @@ export interface OcrJob {
   readonly entry: OcrCacheEntry;
   readonly resolve: (reading: OcrReading | null) => void;
   discarded: boolean;
+  /** The current turn is waiting on this job: newer frames must not evict it. */
+  pinned: boolean;
 }
 
 const SETTLED_LIMIT = 32;
@@ -25,7 +27,10 @@ export class OcrCache {
   private readonly entries = new Map<string, OcrCacheEntry>();
   private readonly jobs = new Map<string, OcrJob>();
 
-  constructor(private readonly onClear: () => void = () => {}) {}
+  constructor(
+    private readonly onClear: () => void = () => {},
+    private readonly onDiscard: (job: OcrJob) => void = () => {},
+  ) {}
 
   has(digest: string): boolean {
     return this.entries.has(digest);
@@ -41,14 +46,13 @@ export class OcrCache {
     let resolve!: (reading: OcrReading | null) => void;
     const promise = new Promise<OcrReading | null>((done) => { resolve = done; });
     const entry: OcrCacheEntry = { promise, startedAt: Date.now() };
-    const job: OcrJob = { digest, entry, resolve, discarded: false };
+    const job: OcrJob = { digest, entry, resolve, discarded: false, pinned: false };
     this.entries.set(digest, entry);
     this.jobs.set(digest, job);
     while (this.jobs.size > PENDING_LIMIT) {
-      const oldest = this.jobs.keys().next().value;
-      if (oldest === undefined || oldest === digest) break;
-      const drop = this.jobs.get(oldest);
-      if (drop) this.discard(drop, "superseded");
+      const oldest = [...this.jobs.values()].find((candidate) => !candidate.pinned);
+      if (oldest === undefined || oldest.digest === digest) break;
+      this.discard(oldest, "superseded");
     }
     return job;
   }
@@ -56,7 +60,8 @@ export class OcrCache {
   /** The current turn's detail goes ahead of older pending work; the others resolve without waiting. */
   prioritize(digest: string): void {
     for (const job of [...this.jobs.values()]) {
-      if (job.digest !== digest) this.discard(job, "superseded");
+      if (job.digest === digest) job.pinned = true;
+      else this.discard(job, "superseded");
     }
   }
 
@@ -97,6 +102,7 @@ export class OcrCache {
     this.jobs.delete(job.digest);
     if (this.entries.get(job.digest) === job.entry) this.entries.delete(job.digest);
     job.entry.error = reason;
+    this.onDiscard(job);
     job.resolve(null);
   }
 

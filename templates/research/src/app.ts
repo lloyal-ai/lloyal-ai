@@ -5,7 +5,7 @@
  * To read on, follow `harness`: it puts together the brief (what a reader can do, and what happens when they
  * do), the research the brief is handed (what the model does), and the library (what is kept).
  */
-import { createQueue, each, spawn } from "effection";
+import { createQueue, each, race, spawn, withResolvers } from "effection";
 import type { Operation, Signal } from "effection";
 import type { SessionContext } from "@lloyal-labs/sdk";
 import type { EventBus } from "@lloyal-labs/binding";
@@ -100,12 +100,19 @@ export function* harness(ctx: SessionContext, events: EventBus<WorkflowEvent>, c
   const pendingOcr = new Map<string, { observation: FrameObservation; job: OcrJob }>();
   const ocrWake = createQueue<void, never>();
   let ocrWakeQueued = false;
+  let activeOcr: { job: OcrJob; cancel: () => void } | null = null;
+  const cancelOcr = (job?: OcrJob): void => {
+    if (activeOcr && (job === undefined || activeOcr.job === job)) activeOcr.cancel();
+  };
   const wakeOcr = (): void => {
     if (ocrWakeQueued) return;
     ocrWakeQueued = true;
     ocrWake.add();
   };
-  const ocrCache = new OcrCache(() => pendingOcr.clear());
+  const ocrCache = new OcrCache(
+    () => { pendingOcr.clear(); cancelOcr(); },
+    (job) => { cancelOcr(job); },
+  );
   if (ocr) {
     yield* spawn(function* () {
       for (;;) {
@@ -123,11 +130,17 @@ export function* harness(ctx: SessionContext, events: EventBus<WorkflowEvent>, c
           continue;
         }
         const { observation, job } = taken;
+        if (job.discarded) { job.resolve(null); continue; }
+        const cancelled = withResolvers<null>();
+        activeOcr = { job, cancel: () => cancelled.resolve(null) };
+        const read = yield* spawn(function* () { return yield* ocr.read(observation.detail); });
         try {
-          const reading = yield* ocr.read(observation.detail);
-          ocrCache.complete(job, reading);
+          const reading = yield* race([read, cancelled.operation]);
+          activeOcr = null;
+          if (reading !== null) ocrCache.complete(job, reading);
         } catch (error) {
-          ocrCache.fail(job, error instanceof Error ? error.message : String(error));
+          activeOcr = null;
+          if (!job.discarded) ocrCache.fail(job, error instanceof Error ? error.message : String(error));
         }
       }
     });

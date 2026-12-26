@@ -42,6 +42,35 @@ test("clears pending waiters and settled entries when a call ends", async () => 
   assert.equal(cleared, 1, "the pending-payload owner is told to clear with the cache");
 });
 
+test("protects the current turn's prioritized job from newer frames", async () => {
+  const cache = new OcrCache();
+  const first = cache.reserve("first")!;
+  const second = cache.reserve("second")!;
+  cache.prioritize("first");
+  assert.equal(second.discarded, true);
+  const third = cache.reserve("third")!;
+  const fourth = cache.reserve("fourth")!;
+  assert.equal(first.discarded, false, "the prioritized job stays pending");
+  assert.equal(third.discarded, true, "the oldest unpinned job is evicted instead");
+  const firstReading = reading("first");
+  cache.complete(first, firstReading);
+  assert.equal(await first.entry.promise, firstReading);
+  void fourth;
+});
+
+test("tells the worker when a job is discarded so an active read can be cancelled", async () => {
+  const discarded: string[] = [];
+  const cache = new OcrCache(() => {}, (job) => { discarded.push(job.digest); });
+  const first = cache.reserve("first")!;
+  const second = cache.reserve("second")!;
+  cache.prioritize("first");
+  assert.deepEqual(discarded, ["second"]);
+  cache.clear();
+  assert.deepEqual(discarded, ["second", "first"]);
+  assert.equal(first.discarded, true);
+  assert.equal(second.discarded, true);
+});
+
 test("evicts oldest settled entries beyond the cache bound", async () => {
   const cache = new OcrCache();
   for (let i = 0; i < 40; i += 1) {
