@@ -75,8 +75,13 @@ test("a direct ask after a no-result brief becomes its first report, with the sa
 test("a follow-up into a brief too full for an agent to start says so, not that the sources found nothing", async () => {
   const run = await runHarness({
     setup: (dir) => writeReportFixture(dir, SAVED, "Saved brief", "The saved body."),
-    // Less free than the effort's working reserve: the pool refuses to start the agent.
-    instrument: (c) => { c.cellsUsed = c.nCtx - 4_000; },
+    // Less free than the effort's working reserve: the pool refuses to start the agent. Keep the reading
+    // near full across the warm trunk rebuild, which re-books the mock context's cells.
+    instrument: (c) => {
+      const nearFull = () => ({ nCtx: c.nCtx, cellsUsed: c.nCtx - 4_000, remaining: 4_000 });
+      c.cellsUsed = c.nCtx - 4_000;
+      c._storeKvPressure = nearFull;
+    },
     script: [
       { send: { type: "open_doc", docId: SAVED } },
       { on: (ev) => ev.type === "doc:active", send: { type: "submit_query", query: "And then?", mode: "flat", skipPlanner: true } },

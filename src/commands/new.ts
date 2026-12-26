@@ -85,7 +85,7 @@ const ALL_TARGETS: Target[] = ['cli', 'desktop', 'web'];
  * `--skip-abilities` escape hatch, never on `--skip-install` or on being a TTY.
  */
 export const DEFAULT_ABILITIES: Record<TemplateKind, string[]> = {
-  basic: ['lloyal/wikipedia@3.0.2'],
+  basic: ['lloyal/wikipedia@4.0.0'],
   research: ['lloyal/corpus@4.1.0', 'lloyal/web@4.0.0', 'lloyal/documents@0.6.0', 'lloyal/media@0.3.0', 'lloyal/conversation@0.3.0'],
 };
 

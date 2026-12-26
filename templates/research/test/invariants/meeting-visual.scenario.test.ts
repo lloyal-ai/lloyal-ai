@@ -164,12 +164,20 @@ test("a screen frame group is admitted into the meeting and the call continues",
   let handOver: ((stream: string, channel: EngineChannel) => void) | undefined;
   const shell: LiveChannels = { onChannel(listener) { handOver = listener; return () => { handOver = undefined; }; } };
   const view = viewEnd();
+  let observationReady!: () => void;
+  const observed = new Promise<void>((resolve) => { observationReady = resolve; });
+  const fakeOcr: Ocr = {
+    *read() {
+      observationReady();
+      return { text: "", lines: [] };
+    },
+  };
   try {
     const run = await runHarness({
       attachmentStore: store,
       harness: function* (ctx, events, commands) {
         yield* LiveChannelsCtx.set(shell);
-        yield* Services.set({ ...((yield* Services.get()) ?? {}), speech: voice });
+        yield* Services.set({ ...((yield* Services.get()) ?? {}), speech: voice, ocr: fakeOcr });
         yield* harness(ctx, events, commands);
       },
       utterances: [
@@ -186,7 +194,8 @@ test("a screen frame group is admitted into the meeting and the call continues",
             view.say({ type: "track", track: "screen", participant: "user", sampleRate: 1000, kind: "video", source: "screen" });
             view.say({ type: "audio", track: "user", startSample: 0, pcm: new Float32Array(32_000) });
             view.say({ type: "frames", track: "screen", roots: [root, root], times: [1000, 2000], detail: root, changedPixels: 100 });
-            view.say({ type: "write", track: "user", text: "What do you see?" });
+            // Wait until the frame observation has reached OCR, so the utterance's snapshot is guaranteed to include it.
+            void observed.then(() => view.say({ type: "write", track: "user", text: "What do you see?" }));
             return true;
           },
         },
