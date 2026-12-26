@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { attachmentId, resolvePrefix } from "@lloyal-labs/media";
 import type { Attachment } from "@lloyal-labs/media";
-import { announcement, byFirstSeen, callKey, captionLines, galleryOf, orbLevel, sharedDigests, type CallHeard, type CaptionLine } from "../../src/ui/parts/meeting-client.js";
+import { announcement, byFirstSeen, callKey, captionLines, galleryOf, latchVideoFailure, liveCameraTrack, orbLevel, planVideo, sharedDigests, type CallHeard, type CaptionLine } from "../../src/ui/parts/meeting-client.js";
 
 const said = (id: string, participant: string, text: string, final = true): CaptionLine => ({ id, participant, text, final });
 
@@ -115,6 +115,8 @@ test("a screen reader is told who picked up, the person muted or heard, and thei
   assert.equal(announcement(heard(), heard({ muted: true })), "Muted.");
   assert.equal(announcement(heard({ muted: true }), heard()), "Unmuted.");
   assert.equal(announcement(heard(), heard({ cameraOn: false })), "Camera off.");
+  assert.equal(announcement(heard({ sharing: false }), heard({ sharing: true })), "Sharing screen.");
+  assert.equal(announcement(heard({ sharing: true }), heard({ sharing: false })), "Stopped sharing screen.");
   assert.equal(announcement(heard(), heard()), "", "nothing changed, nothing said");
 });
 
@@ -138,4 +140,50 @@ test("what was handed over on a call is what a citation in its chat resolves aga
   // A sub-agent's report cites the paper by the name media gives it; the call's scope resolves it.
   assert.equal(resolvePrefix(attachmentId(paper), sharedDigests(lines)), paper.digest);
   assert.deepEqual(sharedDigests([]), []);
+});
+
+test("video plan: camera starts off, starts when ready, and stops when turned off", () => {
+  const base = { cameraOn: false, cameraReady: false, screenOn: false, active: null, videoAvailable: true } as const;
+  assert.deepEqual(planVideo(base), { active: null, stop: false });
+  assert.deepEqual(planVideo({ ...base, cameraOn: true, cameraReady: true }), { active: "camera", start: "camera", stop: false });
+  assert.deepEqual(planVideo({ ...base, cameraOn: true, cameraReady: true, active: "camera" }), { active: "camera", stop: false });
+  assert.deepEqual(planVideo({ ...base, cameraOn: false, cameraReady: true, active: "camera" }), { active: null, stop: true });
+  assert.deepEqual(planVideo({ ...base, cameraOn: true, cameraReady: false, active: "camera" }), { active: null, stop: true });
+});
+
+test("video plan: screen replaces camera while sharing and camera returns cleanly when sharing stops", () => {
+  const camera = { cameraOn: true, cameraReady: true, active: "camera", videoAvailable: true } as const;
+  assert.deepEqual(planVideo({ ...camera, screenOn: true }), { active: "screen", start: "screen", stop: false });
+  assert.deepEqual(planVideo({ ...camera, screenOn: true, active: "screen" }), { active: "screen", stop: false });
+  assert.deepEqual(planVideo({ ...camera, screenOn: false, active: "screen" }), { active: "camera", start: "camera", stop: false });
+  assert.deepEqual(planVideo({ ...camera, cameraOn: false, screenOn: true, active: "screen" }), { active: "screen", stop: false });
+  assert.deepEqual(planVideo({ ...camera, cameraOn: false, screenOn: false, active: "screen" }), { active: null, stop: true });
+});
+
+test("a source change does not latch the old source's error onto the newly selected source", () => {
+  const screen = latchVideoFailure({ previousSource: null, failedSource: null, errorAtSource: undefined, previousVideo: null }, { sourceKey: "screen:1", error: undefined, video: "screen" });
+  assert.equal(screen.failedSource, null);
+  // The share fails and is stopped before the effect sees the failure: the source is now camera and video is null.
+  const switched = latchVideoFailure(screen, { sourceKey: "camera:2", error: "screen failed", video: null });
+  assert.equal(switched.failedSource, null, "camera is not marked failed by the old screen error");
+  const camera = latchVideoFailure(switched, { sourceKey: "camera:2", error: "screen failed", video: null });
+  assert.equal(camera.failedSource, null, "the unchanged camera source is not latched by the same old error");
+  const failed = latchVideoFailure({ ...camera, errorAtSource: undefined, previousVideo: "camera" }, { sourceKey: "camera:2", error: "camera failed", video: null });
+  assert.equal(failed.failedSource, "camera:2", "a new failure on the selected source latches it");
+});
+
+test("camera video is selected only from a live track", () => {
+  const live = { readyState: "live" } as unknown as MediaStreamTrack;
+  const ended = { readyState: "ended" } as unknown as MediaStreamTrack;
+  const stream = (track: MediaStreamTrack): MediaStream => ({ getVideoTracks: () => [track] }) as unknown as MediaStream;
+  assert.equal(liveCameraTrack(stream(live)), live);
+  assert.equal(liveCameraTrack(stream(ended)), null);
+  assert.equal(liveCameraTrack(null), null);
+});
+
+test("video plan: an OS-ended share or an unavailable call ends video without starting another source", () => {
+  const base = { cameraOn: false, cameraReady: false, screenOn: false, active: "screen", videoAvailable: true } as const;
+  assert.deepEqual(planVideo(base), { active: null, stop: true });
+  assert.deepEqual(planVideo({ ...base, screenOn: true, videoAvailable: false }), { active: null, stop: true });
+  assert.deepEqual(planVideo({ ...base, active: null, videoAvailable: false }), { active: null, stop: false });
 });

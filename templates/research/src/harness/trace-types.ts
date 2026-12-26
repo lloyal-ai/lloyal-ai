@@ -9,6 +9,27 @@ declare module '@lloyal-labs/lloyal-agents' {
     'meeting:poolOpened': { stream: string; ms: number };
     'meeting:pickedUp': { stream: string; how: 'greeting' | 'nothingSaid'; ms: number };
     'meeting:turnStarted': { stream: string; n: number; agentId: number; from: 'reader' | 'greeting' | 'work'; said: string; heard: string[] };
+    'meeting:ocr': { stream: string; digest: string; cached: boolean; ms: number; totalMs?: number; chars?: number; error?: string };
+    'meeting:visual': {
+      n: number;
+      outcome: 'admitted' | 'refused' | 'empty';
+      alreadyLive?: boolean;
+      moved?: number;
+      roots?: number;
+      detailIds?: readonly string[];
+      media?: readonly { key: string; spans: readonly { p0: number; p1: number }[] }[];
+      note: string;
+      observations: readonly {
+        id: string;
+        source: string;
+        track: string;
+        timeMs: number;
+        endMs: number;
+        timesMs: readonly number[];
+        rootDigests: readonly string[];
+        detailDigest: string;
+      }[];
+    };
     'meeting:clause': { stream: string; n: number; agentId: number; index: number; step: 'written' | 'kept' | 'asked' | 'sent'; text?: string; requestId?: string; startSample?: number; endSample?: number };
     'meeting:bargeIn': { stream: string; n: number; agentId: number; hearing: string; clausesKept: number };
     'meeting:turnEnded': { stream: string; n: number; agentId: number; outcome: 'fastForwarded' | 'dropped' | 'notKept'; why?: string; barged: boolean; clausesKept: number };

@@ -31,24 +31,45 @@
  * what it was, so a task it hands on can name it, and every sub-agent started after is told it as the source that
  * reads it lists it: every source that reads such things is in the call from its start for that.
  */
-import { call, createChannel, createQueue, each, ensure, race, scoped, sleep, spawn, withResolvers } from "effection";
-import type { Channel, Operation } from "effection";
+import { call, createChannel, createQueue, each, ensure, race, scoped, sleep, spawn, until, withResolvers } from "effection";
+import type { Channel, Operation, Subscription } from "effection";
 import type { Branch, Session } from "@lloyal-labs/sdk";
-import { Ctx, Events, FastForwardRefused, NullTraceWriter, SpawnRefused, Store, Trace, TraceParent, agentPool, withSpine, writeTrace } from "@lloyal-labs/lloyal-agents";
+import { Attachments, Ctx, Events, EvictionRefused, FastForwardRefused, NullTraceWriter, SpawnRefused, Store, Trace, TraceParent, agentPool, withSpine, writeTrace } from "@lloyal-labs/lloyal-agents";
 import type { TraceBody } from "@lloyal-labs/lloyal-agents";
 import type { Agent, Orchestrator, PoolContext, Tool } from "@lloyal-labs/lloyal-agents";
-import type { LiveFact, LiveStream } from "@lloyal-labs/live";
+import { liveVisualAttention } from "@lloyal-labs/live";
+import type { LiveFact, LiveJoinContext, LivePerceptionView, LiveStream, VisualAttention } from "@lloyal-labs/live";
 import { ability, abilityToc, citedReport, participating, renderAgentPreamble, renderSpine, service, useWire } from "@lloyal-labs/rig";
 import { CreateTasks, ReadTasks, Tasks } from "@lloyal-labs/conversation-ability";
-import type { Ability, Handlers } from "@lloyal-labs/rig";
+import type { Ability, Handlers, OcrReading } from "@lloyal-labs/rig";
 import type { Attachment } from "@lloyal-labs/media";
 import type { Execution } from "@lloyal-labs/rig";
 import type { Command, MeetingTaskState, MeetingTurnEnd, WorkflowEvent } from "../protocol.js";
 import { meetingPolicy } from "./meeting-policy.js";
 import { render } from "./prompts.js";
+import type { OcrCache } from "./ocr-cache.js";
 import "./trace-types.js";
 
 const MEETING = "meeting";
+/** The most OCR text one frame note carries; the detail image remains available to `look` for the rest. */
+const OCR_NOTE_MAX_CHARS = 600;
+const OCR_CHROME = /\bFile Edit View History Bookmarks Profiles Tab Window Help\b/;
+
+/** The lines worth noting from one reading, changed against the last reading of that source, capped. */
+function ocrNoteText(reading: OcrReading, previous: readonly string[] | undefined): { text: string; lines: string[] } {
+  const lines = [...new Set(reading.lines.map((line) => line.text.trim()).filter((line) => line.length > 0 && !OCR_CHROME.test(line)))];
+  const fresh = previous === undefined ? lines : lines.filter((line) => !previous.includes(line));
+  let text = "";
+  for (const line of fresh) {
+    const next = text ? `${text}\n${line}` : line;
+    if (next.length > OCR_NOTE_MAX_CHARS) {
+      if (!text) text = line.slice(0, OCR_NOTE_MAX_CHARS - 1).trimEnd() + "…";
+      break;
+    }
+    text = next;
+  }
+  return { text, lines };
+}
 const words = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length;
 /** How many words a clause must have run before a comma ends it. A reply's first words are cut early, so its first
  *  sound comes early. After that a clause is cut only once it is long: this voice starts sounding a clause of a
@@ -116,8 +137,8 @@ function cameBack(result: string): string {
 const READER = "user";
 
 /** Whether a track joins a stream, read from its record: yes once it does, no when the stream ends first. */
-function* joins(stream: LiveStream, track: string): Operation<boolean> {
-  for (let next = yield* stream.facts.next(); !next.done; next = yield* stream.facts.next()) {
+function* joins(facts: Subscription<LiveFact, void>, track: string): Operation<boolean> {
+  for (let next = yield* facts.next(); !next.done; next = yield* facts.next()) {
     if (next.value.type === "track" && next.value.track === track) return true;
   }
   return false;
@@ -189,28 +210,32 @@ export function taskSeats(): {
 /** What the app does on a live stream: a stream that carries the reader's voice is a meeting, from the moment
  *  it does and for as long as it is open. And what the person asks of the call on now, which only that call hears:
  *  between calls nothing listens. */
-export function meetings({ run, session }: { run: Execution; session: Session }): {
-  join(stream: LiveStream): Operation<void>;
+export function meetings({ run, session, ocr }: { run: Execution; session: Session; ocr?: OcrCache }): {
+  join(stream: LiveStream, context: LiveJoinContext): Operation<void>;
   handlers: Handlers<Command>;
 } {
   const thinkingToggled = createChannel<void, void>();
   return {
     handlers: { *toggle_thinking() { yield* thinkingToggled.send(); } },
-    join: function* join(stream) {
+    join: function* join(stream, context) {
+      const { perception } = context;
+      if (!perception) return stream.close("This harness did not offer live perception.");
+      const facts = stream.facts;
       // A stream opened only to read an answer aloud never carries the reader's track, and is never a meeting.
-      if (!(yield* joins(stream, READER))) return;
+      if (!(yield* joins(facts, READER))) return;
       if (run.busy) return stream.close("A call can start once the run settles.");
       const writer = (yield* Trace.get()) ?? new NullTraceWriter();
       const parent = (yield* TraceParent.get()) ?? null;
       const log = (event: { type: `meeting:${string}` } & Record<string, unknown>): void =>
         writeTrace(writer, parent, { ...event, stream: stream.address } as TraceBody);
-      const over = yield* run.replace(MEETING, () => meeting(stream, session, run, log, thinkingToggled));
+      const over = yield* run.replace(MEETING, () => meeting(stream, session, run, log, thinkingToggled, perception, facts, ocr));
       // The stream going ends the meeting; the meeting going, to other work or a failure, ends the stream.
       yield* ensure(function* () {
         log({ type: "meeting:left", running: run.current });
         if (run.current === MEETING) yield* run.stop();
       });
       try { yield* over; } catch (error) { log({ type: "meeting:failed", error: error instanceof Error ? error.message : String(error) }); }
+      finally { ocr?.clear(); }
       stream.close("The call ended.");
     },
   };
@@ -218,10 +243,13 @@ export function meetings({ run, session }: { run: Execution; session: Session })
 
 function* meeting(
   stream: LiveStream, session: Session, run: Execution, trace: (event: { type: `meeting:${string}` } & Record<string, unknown>) => void,
-  thinkingToggled: Channel<void, void>,
+  thinkingToggled: Channel<void, void>, perception: LivePerceptionView, facts: Subscription<LiveFact, void>, ocrCache?: OcrCache,
 ): Operation<void> {
   const ctx = yield* Ctx.expect();
   const store = yield* Store.expect();
+  const attachmentsStore = yield* Attachments.expect();
+  const ocrLines = new Map<string, readonly string[]>();
+  let visual: VisualAttention | null = null;
   // What the view is told of the meeting, beside what every agent of its pool says of itself on the same wire:
   // that it is on, each task and where it stands, what the agent that talks is doing, and what was said.
   const wire = yield* useWire<WorkflowEvent>();
@@ -484,12 +512,11 @@ function* meeting(
   let bargeIn: ((at: number) => void) | null = null;
   let lastBargeHearing = "";
   yield* spawn(function* () {
-    for (let next = yield* stream.facts.next(); !next.done; next = yield* stream.facts.next()) {
+    for (let next = yield* facts.next(); !next.done; next = yield* facts.next()) {
       const fact = next.value;
       if (fact.type === "heard" && (fact.text.trim() || (fact.attachments?.length ?? 0) > 0)) {
         // How sure the listener was that the turn had ended, and how long after its last word it said so: one it
         // was not sure of is said only after a longer quiet.
-        const track = stream.tracks.get(fact.track);
         heardSince.push(fact);
         somethingHeard.add();
       } else if (fact.type === "hearing" && fact.text.trim()) {
@@ -525,14 +552,93 @@ function* meeting(
   /** One turn: the agent that answers, each clause kept and spoken in its turn, and the spine fast-forwarded to
    *  what the agent's branch holds when the turn is over or talked over. `words` is what the reader said in it, in
    *  their own words; none in a turn of the app's own. */
-  function* turn(pool: PoolContext, heard: Extract<LiveFact, { type: "heard" }> | null, said: string, n: number, words = ""): Operation<boolean> {
+  function* turn(
+    pool: PoolContext,
+    heard: Extract<LiveFact, { type: "heard" }> | null,
+    said: string,
+    n: number,
+    words = "",
+    span?: { startSample: number; endSample: number },
+  ): Operation<boolean> {
     const heardAt = Date.now();
     const track = heard ? stream.tracks.get(heard.track) : undefined;
-    const spokeUntil = heard && track ? track.startedAt + (heard.endSample / track.sampleRate) * 1000 : heardAt;
+    const startSample = span?.startSample ?? heard?.startSample;
+    const endSample = span?.endSample ?? heard?.endSample;
+    const spokeUntil = heard && track && endSample !== undefined
+      ? track.startedAt + (endSample / track.sampleRate) * 1000 : heardAt;
     const sequencesBefore = store.available;
     const barged = withResolvers<number>();
-    bargeIn = barged.resolve;
+    let heardBeforeReply = false;
+    // Partial speech during OCR/admission is a correction already underway: register barge-in before prefill so
+    // its final transcript cannot arrive after the prefill check and leave the reply uninterrupted.
+    bargeIn = (at) => { heardBeforeReply = true; barged.resolve(at); };
     // While the call still rings the agent is joining, whatever it is writing: the ring ends on its first words.
+    const heardBeforePrefill = heardSince.length;
+    if (heard && track && startSample !== undefined && endSample !== undefined) {
+      const window = perception.utteranceWindow(heard, span);
+      if (window) {
+        const snapshot = perception.snapshotForUtterance({ startMs: window.startMs, endMs: window.endMs, lookbackMs: 2_000, slots: 6 });
+        if (snapshot && snapshot.observations.length > 0) {
+          const details = snapshot.moments.flatMap((m) => m.detailIds);
+          const latest = snapshot.observations.at(-1);
+          const atMs = latest ? Math.max(0, latest.endMs - openedAt) : window.offsetMs;
+          let text = "";
+          let notedLines: readonly string[] | undefined;
+          const entry = latest ? ocrCache?.get(latest.detail.digest) : undefined;
+          if (latest && entry) {
+            ocrCache?.prioritize(latest.detail.digest);
+            const wasSettled = entry.settledAt !== undefined;
+            const started = Date.now();
+            const reading = yield* until(entry.promise);
+            const waited = Date.now() - started;
+            if (entry.error) {
+              trace({ type: "meeting:ocr", digest: latest.detail.digest, cached: wasSettled, ms: waited, totalMs: (entry.settledAt ?? Date.now()) - entry.startedAt, error: entry.error });
+            } else if (reading) {
+              const noted = ocrNoteText(reading, ocrLines.get(snapshot.source));
+              text = noted.text;
+              notedLines = noted.lines;
+              trace({ type: "meeting:ocr", digest: latest.detail.digest, cached: wasSettled, ms: waited, totalMs: (entry.settledAt ?? Date.now()) - entry.startedAt, chars: text.length });
+            }
+          }
+          const at = `${Math.floor(atMs / 60000)}m${((atMs % 60000) / 1000).toFixed(2)}s`;
+          const detail = details.at(-1) ?? "";
+          const note = render("meeting.frame", { source: snapshot.source, at, detail, reused: false, text });
+          const alreadyLiveNote = render("meeting.frame", { source: snapshot.source, at, detail, reused: true, text: "" });
+          if (visual) {
+            const admission = yield* visual.admitSnapshot(snapshot, note, { alreadyLiveNote });
+            if (admission.kind === "admitted" && !admission.alreadyLive && notedLines) ocrLines.set(snapshot.source, notedLines);
+            trace({
+              type: "meeting:visual",
+              n,
+              outcome: admission.kind,
+              ...(admission.kind === "admitted"
+                ? { alreadyLive: admission.alreadyLive, moved: admission.moved, roots: admission.roots.length, detailIds: admission.detailIds, media: admission.media }
+                : {}),
+              note: admission.kind === "admitted" && admission.alreadyLive ? alreadyLiveNote : note,
+              observations: snapshot.observations.map((o) => ({
+                id: o.id,
+                source: o.source,
+                track: o.track,
+                timeMs: o.timeMs,
+                endMs: o.endMs,
+                timesMs: o.timesMs,
+                rootDigests: o.roots.map((r) => r.digest),
+                detailDigest: o.detail.digest,
+              })),
+            });
+          }
+        }
+      }
+    }
+    // Speech that arrived while the visual context was being admitted belongs to the next turn, not this one:
+    // drop this turn before spawning so its reply cannot speak over the correction already waiting. Partial
+    // speech counts even before its final transcript arrives.
+    if (heardSince.length > heardBeforePrefill || heardBeforeReply) {
+      bargeIn = null;
+      return true;
+    }
+    // A correction received while the pool is seating the turn must still stop the reply before it starts.
+    bargeIn = barged.resolve;
     if (pickedUp) yield* tell({ type: "meeting:participant", participant: "agent", doing: "thinking" });
     const reasons = thinks;
     const agent: Agent = yield* pool.spawn({ content: said, systemPrompt: introduced ? "" : identity, key: `turn-${n}`, speculative: true, enableThinking: reasons, ...(owed ? { ending: cut } : {}) });
@@ -651,6 +757,8 @@ function* meeting(
         outcome = { kept: false, why: error instanceof Error ? error.message : String(error) };
       }
     }
+    try { yield* pool.evictOldMedia(6); }
+    catch (error) { if (!(error instanceof EvictionRefused)) throw error; }
     owed = owesEnding(owed, { kept: outcome.kept === "fast-forward", cut: bargedAt !== null && kept > 0 });
     replies.delete(agent.id);
     askedIn.delete(agent.id);
@@ -682,6 +790,7 @@ function* meeting(
   const orchestrate: Orchestrator = function* (pool) {
     inPool = pool;
     trace({ type: "meeting:poolOpened", ms: Date.now() - openedAt });
+    visual = yield* liveVisualAttention({ pool, perception, store: attachmentsStore });
     // The agent picks up by greeting the person: a turn of the app's own, before anything is heard.
     yield* turn(pool, null, render("meeting.greeting"), 0);
     for (let n = 1; ; n++) {
@@ -717,7 +826,11 @@ function* meeting(
         const running = [...delegated].filter(([, task]) => !task.cancelled && !task.handingIn).map(([number, task]) => ({
           n: number, task: wordsOf(task), seconds: Math.round((Date.now() - task.began) / 1000),
         }));
-        const dropped = yield* turn(pool, pieces[pieces.length - 1]!, running.length > 0 ? render("meeting.turn", { running, said }) : said, n, words);
+        const last = pieces[pieces.length - 1]!;
+        const span = pieces.every((piece) => piece.track === last.track)
+          ? { startSample: Math.min(...pieces.map((piece) => piece.startSample)), endSample: Math.max(...pieces.map((piece) => piece.endSample)) }
+          : undefined;
+        const dropped = yield* turn(pool, last, running.length > 0 ? render("meeting.turn", { running, said }) : said, n, words, span);
         carried = dropped ? said : "";
       } else {
         // Nobody is talking and something has come back: the agent says what came of it. Talked over before any of

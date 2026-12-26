@@ -88,6 +88,8 @@ export interface CallHeard {
   connected: boolean;
   muted: boolean;
   cameraOn: boolean;
+  /** Whether the person is sharing their screen. */
+  sharing?: boolean;
   /** Who else is on the call now, by name, besides the person and whoever they called. */
   present: readonly string[];
   /** Messages in the chat a screen reader is told of as they arrive, by who wrote them. */
@@ -163,10 +165,73 @@ export function announcement(was: CallHeard, now: CallHeard): string {
     !was.connected && now.connected ? "Connected." : "",
     was.muted !== now.muted ? (now.muted ? "Muted." : "Unmuted.") : "",
     was.cameraOn !== now.cameraOn ? (now.cameraOn ? "Camera on." : "Camera off.") : "",
+    was.sharing !== now.sharing ? (now.sharing ? "Sharing screen." : "Stopped sharing screen.") : "",
     ...now.present.filter((name) => !was.present.includes(name)).map((name) => `${name} joined.`),
     ...was.present.filter((name) => !now.present.includes(name)).map((name) => `${name} left.`),
     ...now.messages.filter((message) => !seen.has(message.id)).map((message) => `${message.who} wrote in the chat.`),
   ].filter(Boolean).join(" ");
+}
+
+/** The video source a call should carry after a camera/screen change. */
+export type MeetingVideoSource = "camera" | "screen";
+
+export interface VideoPlanInput {
+  /** The person wants their camera on. */
+  cameraOn: boolean;
+  /** Their local camera stream has a video track. */
+  cameraReady: boolean;
+  /** A screen share is open locally. */
+  screenOn: boolean;
+  /** What the call is carrying now. */
+  active: MeetingVideoSource | null;
+  /** Whether the call can carry video here. */
+  videoAvailable: boolean;
+}
+
+export interface VideoPlan {
+  /** What the call should carry after the change. */
+  active: MeetingVideoSource | null;
+  /** Source to start when the active source changes to one of the two. */
+  start?: MeetingVideoSource;
+  /** Whether the active source should be stopped. */
+  stop: boolean;
+}
+
+/** Resolve which video source the call should carry: screen while sharing, otherwise camera when on and ready;
+ *  nothing when video is unavailable or neither source is ready. */
+export function planVideo({ cameraOn, cameraReady, screenOn, active, videoAvailable }: VideoPlanInput): VideoPlan {
+  const wanted: MeetingVideoSource | null = !videoAvailable ? null : screenOn ? "screen" : cameraOn && cameraReady ? "camera" : null;
+  if (wanted === active) return { active: wanted, stop: false };
+  if (wanted === null) return { active: null, stop: true };
+  return { active: wanted, start: wanted, stop: false };
+}
+
+/** The refs a call keeps to latch a failed video source without retrying it forever. */
+export interface VideoFailureState {
+  previousSource: string | null;
+  failedSource: string | null;
+  errorAtSource: string | null | undefined;
+  previousVideo: string | null;
+}
+
+/** Advance the failed-source latch for one video effect run. A source change clears the old latch and never
+ *  attributes the old source's shutdown error to the new one; a new error or a video that drops to null while the
+ *  same source is selected latches that source. */
+export function latchVideoFailure(
+  state: VideoFailureState,
+  next: { sourceKey: string | null; error: string | null | undefined; video: string | null },
+): VideoFailureState {
+  const sourceChanged = next.sourceKey !== state.previousSource;
+  let failedSource = state.failedSource;
+  let errorAtSource = state.errorAtSource;
+  if (sourceChanged) {
+    failedSource = null;
+    errorAtSource = next.error;
+  } else if (next.sourceKey && ((next.error && next.error !== errorAtSource) || (state.previousVideo !== null && next.video === null && next.error))) {
+    failedSource = next.sourceKey;
+    errorAtSource = next.error;
+  }
+  return { previousSource: next.sourceKey, failedSource, errorAtSource, previousVideo: next.video };
 }
 
 /** How a gallery of `count` tiles is laid out: as square as it can be, wider than tall. */
@@ -176,6 +241,12 @@ export function galleryOf(count: number): { columns: number; rows: number } {
 }
 
 // ── The camera ────────────────────────────────────────────────────────────────
+
+/** The live video track of a local camera stream, if any; an ended track is not a usable source. */
+export function liveCameraTrack(stream: MediaStream | null): MediaStreamTrack | null {
+  const track = stream?.getVideoTracks()[0] ?? null;
+  return track?.readyState === "live" ? track : null;
+}
 
 /** The person's camera while `on` holds: its stream once it is open, and why not when it cannot be. Let go when
  *  `on` stops holding or the view goes. */
@@ -196,15 +267,21 @@ export function useCamera(on: boolean): { stream: MediaStream | null; refused: s
       (opened) => {
         if (gone) { for (const track of opened.getTracks()) track.stop(); return; }
         held = opened;
+        const video = opened.getVideoTracks()[0];
+        video?.addEventListener("ended", onEnded);
         setStream(opened);
       },
       (error: unknown) => {
         if (!gone) setRefused(error instanceof Error && error.name === "NotAllowedError" ? "The camera is not allowed for this app." : "The camera could not be opened.");
       },
     );
+    function onEnded(): void { if (!gone) setStream(null); }
     return () => {
       gone = true;
-      for (const track of held?.getTracks() ?? []) track.stop();
+      for (const track of held?.getTracks() ?? []) {
+        track.removeEventListener?.("ended", onEnded);
+        track.stop();
+      }
       setStream(null);
     };
   }, [on]);

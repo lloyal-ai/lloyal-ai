@@ -106,7 +106,7 @@ and design changes are discussed before they are coded.
 | a tool of your own | `Tool` with a JSON schema; add it where the stage's tools are listed | `src/harness/research.ts` |
 | end a turn with a structured, cited result | `citedReport`, `defineOutput`, `RIG_REPORT` | `@lloyal-labs/rig` |
 | classify or judge with the resident model | a one-task pool with `defineOutput`; rank with `service('reranker')` | README recipes |
-| a second model (reranker, vision, embedding) | a `model.<name>` block in `harness.yml`; `service(name)` in code | `harness.yml`, `@lloyal-labs/rig` |
+| a second model (reranker, vision, embedding, OCR) | a `model.<name>` block in `harness.yml`; `service(name)` in code | `harness.yml`, `@lloyal-labs/rig` |
 | a new source | `npx lloyal-ai install`, then the factory in `abilities` | `src/app.ts`, `vendor/` |
 | what a reader can do, what a view is told | `Command`, `WorkflowEvent` | `src/protocol.ts` |
 | handle a command | its group in the command loop, through `serveCommands` | `src/harness/brief.ts` |
@@ -116,6 +116,8 @@ and design changes are discussed before they are coded.
 | the prompt a stage hears | its pair of `.eta` files, `prompt(name, input)` | `src/harness/prompts/`, `src/harness/prompts.ts` |
 | what the app is for, in the model's hearing | `purpose` and `answers` | `src/harness/instructions.ts` |
 | attach a file, show an image, cite a page | `Attachment`, `Descriptor`, `representationUrl`; `useAssets`, `Lightbox` | `@lloyal-labs/media`, `@lloyal-labs/ui` |
+| admit a visual observation into a meeting | `liveVisualAttention`, `snapshotForUtterance`, `meeting:visual` | `@lloyal-labs/live`, `src/harness/meeting.ts` |
+| read text from a screen detail frame | `service('ocr')`, `OcrCache`, `meeting.frame` | `@lloyal-labs/rig`, `src/harness/ocr-cache.ts` |
 | keep or search settled briefs | the library and the corpus ability pointed at `reports/` | `src/harness/library.ts` |
 | show something | a selector, then a moment | `src/ui/select/`, `src/ui/moments/` |
 | the same view on cli, desktop and web | `HarnessProvider`, `useProjection`, `useSend`, `useAvailability`, `useRecover` | `@lloyal-labs/ui`, `targets/*` |

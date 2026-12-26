@@ -8,6 +8,8 @@ model:
   reranker:
     id: qwen3-reranker-0.6b-q8
   vision: {}
+  ocr:
+    id: pp-ocrv6-small
   transcription:
     runner: sherpa # opens Parakeet's bundle; delete this line for a GGUF transcriber such as qwen3-asr-0.6b-q8
     id: parakeet-tdt-0.6b-v2-int8

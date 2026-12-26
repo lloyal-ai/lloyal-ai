@@ -18,7 +18,7 @@
  * (packages/rig/src/services.ts; `test/platform-mirror.test.ts` holds the two equal), vendored for the same
  * reason the catalog is: a name an ability requires that is not here is not a service the platform provides.
  */
-export const SERVICES = ['reranker', 'vision', 'embedding', 'transcription', 'transcription-turn-detection', 'speech'] as const;
+export const SERVICES = ['reranker', 'vision', 'embedding', 'transcription', 'transcription-turn-detection', 'speech', 'ocr'] as const;
 export type Service = (typeof SERVICES)[number];
 
 /** The model roles a harness provisions: the trunk llm, and every service. */
@@ -98,6 +98,11 @@ export const MODEL_CATALOG: readonly CatalogModel[] = [
     id: 'pocket-tts-2026-10-int8',
     role: 'speech',
     label: 'Pocket TTS · October 2026 · int8',
+  },
+  {
+    id: 'pp-ocrv6-small',
+    role: 'ocr',
+    label: 'PP-OCRv6 Small · ONNX',
   },
   {
     id: 'nomic-embed-text-v1.5-q4',

@@ -1,0 +1,1 @@
+[For you alone, never said aloud: <% if (it.reused) { %>the same frame<% } else { %>a frame<% } %> from the <%= it.source %>, captured at <%= it.at %>.<% if (it.detail) { %> Latest detail image id: <%= it.detail %>.<% } %><% if (!it.reused && it.text) { %><%= "\n\nText read from the frame:\n" + it.text %><% } %>]

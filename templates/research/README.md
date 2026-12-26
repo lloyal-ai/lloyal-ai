@@ -53,11 +53,12 @@ npm install
 npm start
 ```
 
-Three models are fetched and **digest-verified** on first run — no key: the
+The models are fetched and **digest-verified** on first run — no key: the
 reasoning LLM into `models/llm/`, the reranker the sources score
-retrievals with into `models/reranker/`, and a vision projector into
-`models/vision/` so the model can see. (Prefer your own weight? Drop a
-`.gguf` in the role folder, or point a `path:` in `harness.yml` at one.)
+retrievals with into `models/reranker/`, a vision projector into
+`models/vision/` so the model can see, and PP-OCRv6 into `models/ocr/` so a
+meeting can read screen text. (Prefer your own weight? Drop a `.gguf` in the
+role folder, or point a `path:` in `harness.yml` at one.)
 
 The same `harness(ctx, events, commands)` runs on every surface this
 project kept — one fold, a different binding each time:
@@ -245,12 +246,23 @@ None of it is a voice SDK bolted on. It is the pool you already use, on a stream
 The view opens a stream and gets back an address, `live://…`. The harness holds that stream: a track for each
 participant, the person's voice transcribed as it is said (`hearing`) and once it is said (`heard`), the agent's
 voice spoken onto a track of its own (`speak`), and a record of everything both sides did, on one clock. The same
-stream runs in the desktop window and in the browser. One line in `src/app.ts` puts a meeting on every stream the
-person is heard on:
+stream runs in the desktop window and in the browser. `src/app.ts` puts a meeting on every stream the person is
+heard on, with the live perception window beside it:
 
 ```ts
-useLiveCommands({ wire, join: meetings({ run, session }) })
+const live = yield* useLiveCommands({
+  wire, ...words, join: calls.join, ocrDetail: true,
+  perception: { maxObservations: 128, maxTranscripts: 64, slots: 6, lookbackMs: 2_000, onObservation },
+})
 ```
+
+### It can see your screen
+
+Share a screen and the meeting reads the 1280px detail frame with PP-OCRv6, notes only the changed lines (capped
+and without browser chrome), and puts that text in front of the model beside the 640px frame prefill. Reused frames
+append a short same-frame note instead of repeating the OCR text, and old media is evicted as the conversation
+grows. The desktop shell frames the shared display with an ambient border and a Stop control; the view and the
+harness keep the same contract on the web target.
 
 ### It talks before it has finished thinking
 
@@ -306,11 +318,11 @@ each turn and how it ended, a turn's whole prompt, and the recordings as WAVs.
 
 ### What it runs on
 
-Three models beside the reasoning model, each a block in `harness.yml`, fetched and digest-checked on first run:
-transcription on sherpa-onnx, which listens as you speak; speech, the agent's voice; and turn detection
-(`smart-turn-v3.2`), on ONNX Runtime. A transcription model goes with the runtime that opens it: Parakeet's
-bundle with `runner: sherpa`. To transcribe with a GGUF model such as `qwen3-asr-0.6b-q8`, delete the `runner`
-line, which leaves llama.cpp.
+Four models beside the reasoning model, each a block in `harness.yml`, fetched and digest-checked on first run:
+transcription on sherpa-onnx, which listens as you speak; speech, the agent's voice; turn detection
+(`smart-turn-v3.2`), on ONNX Runtime; and OCR (`pp-ocrv6-small`), which reads screen detail frames. A transcription
+model goes with the runtime that opens it: Parakeet's bundle with `runner: sherpa`. To transcribe with a GGUF model
+such as `qwen3-asr-0.6b-q8`, delete the `runner` line, which leaves llama.cpp.
 
 ## How the harness works
 
@@ -493,7 +505,8 @@ src/
     research.ts        what the MODEL does: plan · write · answer, and the stages of write
     brief.ts           a brief's life; the only place the trunk is written
     library.ts         settled briefs on disk
-    meeting.ts         a meeting: one pool, its turns, its clauses, its sub-agents
+    meeting.ts         a meeting: one pool, its turns, its clauses, its sub-agents, screen OCR
+    ocr-cache.ts       bounded OCR work, keyed by detail digest, cleared with the call
     meeting-policy.ts  which agent of a meeting may call which tool, and when a turn ends
     instructions.ts    what this app is for, in the model's hearing
     budgets.ts         every number it obeys, effort as the one knob
@@ -519,13 +532,14 @@ src/
     theme.ts           the visual register as data: palette, type, motion
 targets/               boot entries only — the platform owns what is below
 scripts/read-call.ts   reads a meeting back from its trace
+scripts/analyze-visual.mjs  summarizes visual admissions and duplicate observations from a trace
 test/invariants/       the laws, as scenarios over the real harness
 media/                 the content-addressed store (OCI Image Layout)
 models/                resident weights (fetched on first run; gitignored)
 vendor/                signed Abilities — Ed25519-verified tarballs, committed
 reports/               your settled briefs — the library AND the memory
 user.json              the reader's own words for transcription (created on first add; gitignored)
-harness.yml            models (a meeting's three among them), output dir, ability config, gate scope
+harness.yml            models (a meeting's models among them), output dir, ability config, gate scope
 ```
 
 ## Where to begin
