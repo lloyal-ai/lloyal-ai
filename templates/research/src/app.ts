@@ -133,9 +133,10 @@ export function* harness(ctx: SessionContext, events: EventBus<WorkflowEvent>, c
         if (job.discarded) { job.resolve(null); continue; }
         const cancelled = withResolvers<null>();
         activeOcr = { job, cancel: () => cancelled.resolve(null) };
-        const read = yield* spawn(function* () { return yield* ocr.read(observation.detail); });
         try {
-          const reading = yield* race([read, cancelled.operation]);
+          // Race owns the OCR operation directly: when cancellation wins, race halts the read; a read failure
+          // stays inside this catch rather than escaping through a separately spawned child.
+          const reading = yield* race([ocr.read(observation.detail), cancelled.operation]);
           activeOcr = null;
           if (reading !== null) ocrCache.complete(job, reading);
         } catch (error) {
