@@ -512,6 +512,8 @@ function* meeting(
   let changeQueued = false;
   const changeWake = createQueue<void, void>();
   const speechSignal = createSignal<void, void>();
+  const readerEndSignal = createSignal<void, void>();
+  let readerEnded = false;
   yield* spawn(function* () {
     for (let next = yield* admission.requests.next(); !next.done; next = yield* admission.requests.next()) {
       pendingChange = next.value;
@@ -545,7 +547,11 @@ function* meeting(
           yield* tell({ type: "meeting:participant", participant: "agent", doing: "speaking" });
         }
       }
-      else if (fact.type === "end" && fact.track === READER) break;
+      else if (fact.type === "end" && fact.track === READER) {
+        readerEnded = true;
+        readerEndSignal.send();
+        break;
+      }
     }
     somethingHeard.close();
   });
@@ -827,15 +833,31 @@ function* meeting(
   }
 
   /** A change admission pre-warms the spine without spawning a turn or speaking. */
-  function* prewarm(request: PerceptionAdmission): Operation<void> {
-    if (!visual) return;
+  function* prewarm(pool: PoolContext, request: PerceptionAdmission): Operation<void> {
+    if (!visual || readerEnded || heardSince.length > 0) return;
     const snapshot = request.snapshot;
     const began = Date.now();
-    const speech = yield* speechSignal;
     const noteStarted = Date.now();
     const noted = yield* race([
       call(function* () { return yield* frameNote(request); }),
-      call(function* () { yield* speech.next(); return null; }),
+      call(function* () {
+        return yield* scoped(function* () {
+          const speech = yield* speechSignal;
+          yield* speech.next();
+          return null;
+        });
+      }),
+      call(function* () {
+        return yield* scoped(function* () {
+          const readerEnd = yield* readerEndSignal;
+          yield* readerEnd.next();
+          return null;
+        });
+      }),
+      ...([...delegated].map(([, task]) => call(function* () {
+        yield* pool.waitFor(task.agent);
+        return null;
+      }))),
     ]);
     if (noted === null) return;
     const noteMs = Date.now() - noteStarted;
@@ -857,6 +879,10 @@ function* meeting(
       noteMs,
       admitMs,
     });
+    if (visualAdmission.kind === "admitted") {
+      try { yield* pool.evictOldMedia(6); }
+      catch (error) { if (!(error instanceof EvictionRefused)) throw error; }
+    }
   }
 
   const orchestrate: Orchestrator = function* (pool) {
@@ -873,9 +899,8 @@ function* meeting(
         if (pendingChange) {
           const request = pendingChange;
           pendingChange = null;
-          changeQueued = false;
           trace({ type: "meeting:woke", by: "change", requestId: request.id });
-          yield* prewarm(request);
+          yield* prewarm(pool, request);
           continue;
         }
         trace({ type: "meeting:waiting", for: "reader", tasks: [...delegated.keys()] });
@@ -886,6 +911,7 @@ function* meeting(
           }))),
           call(function* (): Operation<{ over: boolean } | { n: number; final: Agent } | { change: true }> {
             yield* changeWake.next();
+            changeQueued = false;
             return { change: true };
           }),
         ]);
