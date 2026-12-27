@@ -151,7 +151,11 @@ export function* harness(ctx: SessionContext, events: EventBus<WorkflowEvent>, c
     wire, ...words, join: calls.join, ocrDetail: true,
     perception: {
       maxObservations: 128, maxTranscripts: 64, slots: 6, lookbackMs: 2_000,
-      admissionPolicy: { kind: "change", source: "screen", cooldownMs: 2_000, explicit: { lookbackMs: 2_000, slots: 2 } },
+      admissionPolicy: {
+        kind: "change", source: "screen", cooldownMs: 2_000,
+        explicit: { lookbackMs: 2_000, slots: 6 },
+        explicitBySource: { screen: { lookbackMs: 2_000, slots: 2 } },
+      },
       onObservation: (observation) => {
         if (!ocr || observation.source !== "screen") return;
         const job = ocrCache.reserve(observation.detail.digest);
