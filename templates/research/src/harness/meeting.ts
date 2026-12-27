@@ -38,7 +38,7 @@ import { Attachments, Ctx, Events, EvictionRefused, FastForwardRefused, NullTrac
 import type { TraceBody } from "@lloyal-labs/lloyal-agents";
 import type { Agent, Orchestrator, PoolContext, Tool } from "@lloyal-labs/lloyal-agents";
 import { liveVisualAttention } from "@lloyal-labs/live";
-import type { LiveFact, LiveJoinContext, LivePerceptionView, LiveStream, VisualAttention } from "@lloyal-labs/live";
+import type { LiveAdmission, LiveFact, LiveJoinContext, LivePerceptionView, LiveStream, VisualAttention } from "@lloyal-labs/live";
 import { ability, abilityToc, citedReport, participating, renderAgentPreamble, renderSpine, service, useWire } from "@lloyal-labs/rig";
 import { CreateTasks, ReadTasks, Tasks } from "@lloyal-labs/conversation-ability";
 import type { Ability, Handlers, OcrReading } from "@lloyal-labs/rig";
@@ -218,8 +218,8 @@ export function meetings({ run, session, ocr }: { run: Execution; session: Sessi
   return {
     handlers: { *toggle_thinking() { yield* thinkingToggled.send(); } },
     join: function* join(stream, context) {
-      const { perception } = context;
-      if (!perception) return stream.close("This harness did not offer live perception.");
+      const { perception, admission } = context;
+      if (!perception || !admission) return stream.close("This harness did not offer live perception.");
       const facts = stream.facts;
       // A stream opened only to read an answer aloud never carries the reader's track, and is never a meeting.
       if (!(yield* joins(facts, READER))) return;
@@ -228,7 +228,7 @@ export function meetings({ run, session, ocr }: { run: Execution; session: Sessi
       const parent = (yield* TraceParent.get()) ?? null;
       const log = (event: { type: `meeting:${string}` } & Record<string, unknown>): void =>
         writeTrace(writer, parent, { ...event, stream: stream.address } as TraceBody);
-      const over = yield* run.replace(MEETING, () => meeting(stream, session, run, log, thinkingToggled, perception, facts, ocr));
+      const over = yield* run.replace(MEETING, () => meeting(stream, session, run, log, thinkingToggled, perception, facts, admission, ocr));
       // The stream going ends the meeting; the meeting going, to other work or a failure, ends the stream.
       yield* ensure(function* () {
         log({ type: "meeting:left", running: run.current });
@@ -243,7 +243,8 @@ export function meetings({ run, session, ocr }: { run: Execution; session: Sessi
 
 function* meeting(
   stream: LiveStream, session: Session, run: Execution, trace: (event: { type: `meeting:${string}` } & Record<string, unknown>) => void,
-  thinkingToggled: Channel<void, void>, perception: LivePerceptionView, facts: Subscription<LiveFact, void>, ocrCache?: OcrCache,
+  thinkingToggled: Channel<void, void>, perception: LivePerceptionView, facts: Subscription<LiveFact, void>, admission: LiveAdmission,
+  ocrCache?: OcrCache,
 ): Operation<void> {
   const ctx = yield* Ctx.expect();
   const store = yield* Store.expect();
@@ -577,8 +578,14 @@ function* meeting(
     if (heard && track && startSample !== undefined && endSample !== undefined) {
       const window = perception.utteranceWindow(heard, span);
       if (window) {
-        const snapshot = perception.snapshotForUtterance({ startMs: window.startMs, endMs: window.endMs, lookbackMs: 2_000, slots: 6 });
-        if (snapshot && snapshot.observations.length > 0) {
+        const request = admission.requestUtterance({
+          startMs: window.startMs,
+          endMs: window.endMs,
+          ...(heard ? { utteranceId: heard.id } : {}),
+          ...(words ? { text: words } : {}),
+        });
+        const snapshot = request?.snapshot;
+        if (snapshot) {
           const details = snapshot.moments.flatMap((m) => m.detailIds);
           const latest = snapshot.observations.at(-1);
           const atMs = latest ? Math.max(0, latest.endMs - openedAt) : window.offsetMs;
@@ -605,16 +612,17 @@ function* meeting(
           const note = render("meeting.frame", { source: snapshot.source, at, detail, reused: false, text });
           const alreadyLiveNote = render("meeting.frame", { source: snapshot.source, at, detail, reused: true, text: "" });
           if (visual) {
-            const admission = yield* visual.admitSnapshot(snapshot, note, { alreadyLiveNote });
-            if (admission.kind === "admitted" && !admission.alreadyLive && notedLines) ocrLines.set(snapshot.source, notedLines);
+            const visualAdmission = yield* visual.admitSnapshot(snapshot, note, { alreadyLiveNote });
+            if (visualAdmission.kind === "admitted" && !visualAdmission.alreadyLive && notedLines) ocrLines.set(snapshot.source, notedLines);
             trace({
               type: "meeting:visual",
               n,
-              outcome: admission.kind,
-              ...(admission.kind === "admitted"
-                ? { alreadyLive: admission.alreadyLive, moved: admission.moved, roots: admission.roots.length, detailIds: admission.detailIds, media: admission.media }
+              requestId: request.id,
+              outcome: visualAdmission.kind,
+              ...(visualAdmission.kind === "admitted"
+                ? { alreadyLive: visualAdmission.alreadyLive, moved: visualAdmission.moved, roots: visualAdmission.roots.length, detailIds: visualAdmission.detailIds, media: visualAdmission.media }
                 : {}),
-              note: admission.kind === "admitted" && admission.alreadyLive ? alreadyLiveNote : note,
+              note: visualAdmission.kind === "admitted" && visualAdmission.alreadyLive ? alreadyLiveNote : note,
               observations: snapshot.observations.map((o) => ({
                 id: o.id,
                 source: o.source,
@@ -790,7 +798,7 @@ function* meeting(
   const orchestrate: Orchestrator = function* (pool) {
     inPool = pool;
     trace({ type: "meeting:poolOpened", ms: Date.now() - openedAt });
-    visual = yield* liveVisualAttention({ pool, perception, store: attachmentsStore });
+    visual = yield* liveVisualAttention({ pool, store: attachmentsStore });
     // The agent picks up by greeting the person: a turn of the app's own, before anything is heard.
     yield* turn(pool, null, render("meeting.greeting"), 0);
     for (let n = 1; ; n++) {

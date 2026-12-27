@@ -12,6 +12,7 @@ declare module '@lloyal-labs/lloyal-agents' {
     'meeting:ocr': { stream: string; digest: string; cached: boolean; ms: number; totalMs?: number; chars?: number; error?: string };
     'meeting:visual': {
       n: number;
+      requestId?: string;
       outcome: 'admitted' | 'refused' | 'empty';
       alreadyLive?: boolean;
       moved?: number;

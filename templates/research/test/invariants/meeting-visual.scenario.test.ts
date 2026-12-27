@@ -203,10 +203,15 @@ test("a screen frame group is admitted into the meeting and the call continues",
         { on: (ev) => ev.type === "meeting:turn" && ev.ended === "kept" },
       ],
     });
-    const visuals = run.trace.filter((ev) => ev.type === "meeting:visual") as { outcome?: string; observations?: unknown[] }[];
+    const admissions = run.trace.filter((ev) => ev.type === "perception:admission") as { requestId?: string; trigger?: { kind?: string }; observationIds?: string[] }[];
+    assert.equal(admissions.length, 1);
+    assert.equal(admissions[0]?.trigger?.kind, "utterance");
+    assert.equal(admissions[0]?.observationIds?.length, 1);
+    const visuals = run.trace.filter((ev) => ev.type === "meeting:visual") as { outcome?: string; observations?: unknown[]; requestId?: string }[];
     assert.equal(visuals.length, 1);
     assert.equal(visuals[0]?.outcome, "admitted");
     assert.equal(visuals[0]?.observations?.length, 1);
+    assert.equal(visuals[0]?.requestId, admissions[0]?.requestId);
     assert.ok(run.trace.some((ev) => ev.type === "spine:closedTurn"));
     assert.equal(run.events.filter((ev) => ev.type === "ui:error").length, 0);
   } finally {
