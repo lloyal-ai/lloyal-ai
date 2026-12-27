@@ -35,8 +35,8 @@ declare module '@lloyal-labs/lloyal-agents' {
     'meeting:bargeIn': { stream: string; n: number; agentId: number; hearing: string; clausesKept: number };
     'meeting:turnEnded': { stream: string; n: number; agentId: number; outcome: 'fastForwarded' | 'dropped' | 'notKept'; why?: string; barged: boolean; clausesKept: number };
     'meeting:waiting': { stream: string; for: 'reader'; tasks: number[] };
-    'meeting:woke': { stream: string; by: 'heard' | 'found' | 'over' | 'change'; task?: number };
-    'meeting:prewarm': { stream: string; requestId: string; trigger: unknown; outcome: 'admitted' | 'refused' | 'empty'; alreadyLive?: boolean; moved?: number; note: string };
+    'meeting:woke': { stream: string; by: 'heard' | 'found' | 'over' | 'change'; task?: number; requestId?: string };
+    'meeting:prewarm': { stream: string; requestId: string; trigger: unknown; outcome: 'admitted' | 'refused' | 'empty'; alreadyLive?: boolean; moved?: number; note: string; ms?: number; noteMs?: number; admitMs?: number };
     'meeting:task': { stream: string; task?: number; step: 'delegated' | 'notDelegated' | 'noRoom' | 'updated' | 'handingIn' | 'cancelled' | 'worked'; words?: string; agentId?: number; source?: string | null; sequences?: number; error?: string; change?: string; ms?: number; cancelled?: boolean; failed?: string | null; toolCalls?: number; findings?: string };
     'meeting:policyFailed': { stream: string; agentId: number; error: string };
     'meeting:closed': { stream: string; agents: number; failure: string | null; totalTokens: number };

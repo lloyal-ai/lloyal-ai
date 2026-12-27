@@ -830,14 +830,19 @@ function* meeting(
   function* prewarm(request: PerceptionAdmission): Operation<void> {
     if (!visual) return;
     const snapshot = request.snapshot;
+    const began = Date.now();
     const speech = yield* speechSignal;
+    const noteStarted = Date.now();
     const noted = yield* race([
       call(function* () { return yield* frameNote(request); }),
       call(function* () { yield* speech.next(); return null; }),
     ]);
     if (noted === null) return;
+    const noteMs = Date.now() - noteStarted;
     const { note, alreadyLiveNote, notedLines } = noted;
+    const admitStarted = Date.now();
     const visualAdmission = yield* visual.admitSnapshot(snapshot, note, { alreadyLiveNote });
+    const admitMs = Date.now() - admitStarted;
     if (visualAdmission.kind === "admitted" && !visualAdmission.alreadyLive && notedLines) ocrLines.set(snapshot.source, notedLines);
     trace({
       type: "meeting:prewarm",
@@ -848,6 +853,9 @@ function* meeting(
         ? { alreadyLive: visualAdmission.alreadyLive, moved: visualAdmission.moved }
         : {}),
       note: visualAdmission.kind === "admitted" && visualAdmission.alreadyLive ? alreadyLiveNote : note,
+      ms: Date.now() - began,
+      noteMs,
+      admitMs,
     });
   }
 
@@ -866,7 +874,7 @@ function* meeting(
           const request = pendingChange;
           pendingChange = null;
           changeQueued = false;
-          trace({ type: "meeting:woke", by: "change" });
+          trace({ type: "meeting:woke", by: "change", requestId: request.id });
           yield* prewarm(request);
           continue;
         }
