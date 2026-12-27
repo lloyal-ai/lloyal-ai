@@ -651,6 +651,12 @@ function* meeting(
           if (visual) {
             const visualAdmission = yield* visual.admitSnapshot(snapshot, note, { alreadyLiveNote });
             if (visualAdmission.kind === "admitted" && !visualAdmission.alreadyLive && notedLines) ocrLines.set(snapshot.source, notedLines);
+            if (visualAdmission.kind === "admitted" && pendingChange
+                && pendingChange.track === request.track
+                && pendingChange.trigger.kind === "change"
+                && pendingChange.trigger.atMs <= request.trigger.atMs) {
+              pendingChange = null;
+            }
             trace({
               type: "meeting:visual",
               n,
