@@ -152,7 +152,7 @@ export function* harness(ctx: SessionContext, events: EventBus<WorkflowEvent>, c
     perception: {
       maxObservations: 128, maxTranscripts: 64, slots: 6, lookbackMs: 2_000,
       admissionPolicy: {
-        kind: "change", source: "screen", cooldownMs: 2_000,
+        kind: "change", cooldownMs: 2_000,
         explicit: { lookbackMs: 2_000, slots: 6 },
         explicitBySource: { screen: { lookbackMs: 2_000, slots: 2 } },
       },
