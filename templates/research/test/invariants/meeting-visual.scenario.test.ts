@@ -204,14 +204,16 @@ test("a screen frame group is admitted into the meeting and the call continues",
       ],
     });
     const admissions = run.trace.filter((ev) => ev.type === "perception:admission") as { requestId?: string; trigger?: { kind?: string }; observationIds?: string[] }[];
-    assert.equal(admissions.length, 1);
-    assert.equal(admissions[0]?.trigger?.kind, "utterance");
-    assert.equal(admissions[0]?.observationIds?.length, 1);
+    assert.deepEqual(admissions.map((a) => a.trigger?.kind).sort(), ["change", "utterance"]);
+    assert.ok(admissions.every((a) => a.observationIds?.length === 1));
+    const prewarms = run.trace.filter((ev) => ev.type === "meeting:prewarm") as { outcome?: string }[];
+    assert.ok(prewarms.length <= 1);
+    assert.ok(prewarms.every((p) => p.outcome === "admitted"));
     const visuals = run.trace.filter((ev) => ev.type === "meeting:visual") as { outcome?: string; observations?: unknown[]; requestId?: string }[];
     assert.equal(visuals.length, 1);
     assert.equal(visuals[0]?.outcome, "admitted");
     assert.equal(visuals[0]?.observations?.length, 1);
-    assert.equal(visuals[0]?.requestId, admissions[0]?.requestId);
+    assert.equal(visuals[0]?.requestId, admissions.find((a) => a.trigger?.kind === "utterance")?.requestId);
     assert.ok(run.trace.some((ev) => ev.type === "spine:closedTurn"));
     assert.equal(run.events.filter((ev) => ev.type === "ui:error").length, 0);
   } finally {

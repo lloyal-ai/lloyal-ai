@@ -40,7 +40,7 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   "meeting.nudge-look-first": { terminal: "report" },
   "meeting.nudge-read-once": {},   // the agent that talks reads where work stands once a turn
   "meeting.cut": {},   // what a reply the person talked over ends with, written by the turn after it
-  "meeting.frame": { source: "screen", at: "0m03.20s", detail: "e8befb123f1b", reused: false, text: "Question 1" },   // a captured frame noted for a turn
+  "meeting.frame": { source: "screen", capturedAt: "0m03.20s", selectedAt: "0m04.00s", age: "0.80s", detail: "e8befb123f1b", reused: false, text: "Question 1" },   // a captured frame noted for a turn
   "inquiry.system": { preamble: "the source's preamble", takesSources: true, writesTheAnswer: false, tool: "report" },
   "plan": { query: "Q?", count: 3, date: "2026-01-01", routingKey: "ability", sources: [{ name: "web", useWhen: "for the web", toc: null }], coverage: null },
   "plan-flat": { query: "Q?", count: 3, date: "2026-01-01", routingKey: "ability", sources: [], coverage: null },
@@ -103,7 +103,7 @@ test("a finding brings the talk back to what was asked only when the talk has mo
 });
 
 test("a reused frame note names the same frame and carries no OCR text again", () => {
-  const note = render("meeting.frame", { source: "screen", at: "0m13.07s", detail: "e8befb123f1b", reused: true, text: "ignored" }, { onMissing: strict });
+  const note = render("meeting.frame", { source: "screen", capturedAt: "0m13.07s", selectedAt: "0m13.87s", age: "0.80s", detail: "e8befb123f1b", reused: true, text: "ignored" }, { onMissing: strict });
   assert.ok(note.includes("the same frame from the screen, captured at 0m13.07s"), note);
   assert.ok(!note.includes("Text read from the frame"), note);
 });

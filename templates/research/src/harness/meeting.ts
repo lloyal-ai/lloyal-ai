@@ -31,14 +31,14 @@
  * what it was, so a task it hands on can name it, and every sub-agent started after is told it as the source that
  * reads it lists it: every source that reads such things is in the call from its start for that.
  */
-import { call, createChannel, createQueue, each, ensure, race, scoped, sleep, spawn, until, withResolvers } from "effection";
+import { call, createChannel, createQueue, createSignal, each, ensure, race, scoped, sleep, spawn, until, withResolvers } from "effection";
 import type { Channel, Operation, Subscription } from "effection";
 import type { Branch, Session } from "@lloyal-labs/sdk";
 import { Attachments, Ctx, Events, EvictionRefused, FastForwardRefused, NullTraceWriter, SpawnRefused, Store, Trace, TraceParent, agentPool, withSpine, writeTrace } from "@lloyal-labs/lloyal-agents";
 import type { TraceBody } from "@lloyal-labs/lloyal-agents";
 import type { Agent, Orchestrator, PoolContext, Tool } from "@lloyal-labs/lloyal-agents";
 import { liveVisualAttention } from "@lloyal-labs/live";
-import type { LiveAdmission, LiveFact, LiveJoinContext, LivePerceptionView, LiveStream, VisualAttention } from "@lloyal-labs/live";
+import type { LiveAdmission, LiveFact, LiveJoinContext, LivePerceptionView, LiveStream, PerceptionAdmission, VisualAttention } from "@lloyal-labs/live";
 import { ability, abilityToc, citedReport, participating, renderAgentPreamble, renderSpine, service, useWire } from "@lloyal-labs/rig";
 import { CreateTasks, ReadTasks, Tasks } from "@lloyal-labs/conversation-ability";
 import type { Ability, Handlers, OcrReading } from "@lloyal-labs/rig";
@@ -508,6 +508,16 @@ function* meeting(
   // pieces, and each piece is not a turn of its own.
   const heardSince: Extract<LiveFact, { type: "heard" }>[] = [];
   const somethingHeard = createQueue<void, void>();
+  let pendingChange: PerceptionAdmission | null = null;
+  let changeQueued = false;
+  const changeWake = createQueue<void, void>();
+  const speechSignal = createSignal<void, void>();
+  yield* spawn(function* () {
+    for (let next = yield* admission.requests.next(); !next.done; next = yield* admission.requests.next()) {
+      pendingChange = next.value;
+      if (!changeQueued) { changeQueued = true; changeWake.add(); }
+    }
+  });
   /** How far the view has sounded the agent's voice, as a count of its samples: what a turn's trace says was heard. */
   let played = 0;
   let bargeIn: ((at: number) => void) | null = null;
@@ -520,6 +530,7 @@ function* meeting(
         // was not sure of is said only after a longer quiet.
         heardSince.push(fact);
         somethingHeard.add();
+        speechSignal.send();
       } else if (fact.type === "hearing" && fact.text.trim()) {
         // When the reader's words were first read, and whether they cut a reply: what barge-in is measured by.
         const track = stream.tracks.get(fact.track);
@@ -549,6 +560,50 @@ function* meeting(
    *  cut ending ahead of the separator that closes it, so the conversation does not show a cut reply as a finished one. */
   let owed = false;
   const cut = render("meeting.cut");
+
+  const callTime = (ms: number): string => `${Math.floor(ms / 60000)}m${((ms % 60000) / 1000).toFixed(2)}s`;
+
+  /** One frame note for an utterance or change admission: capture time, selection time, and the age the model is
+   *  looking at. OCR text is awaited only for the latest detail. */
+  function* frameNote(request: PerceptionAdmission): Operation<{ note: string; alreadyLiveNote: string; notedLines?: readonly string[] }> {
+    const snapshot = request.snapshot;
+    const details = snapshot.moments.flatMap((m) => m.detailIds);
+    const latest = snapshot.observations.at(-1);
+    const capturedAtMs = latest ? Math.max(0, latest.endMs - openedAt) : Math.max(0, request.trigger.atMs - openedAt);
+    const selectedAtMs = Math.max(0, request.trigger.atMs - openedAt);
+    const ageMs = latest ? Math.max(0, request.trigger.atMs - latest.endMs) : 0;
+    let text = "";
+    let notedLines: readonly string[] | undefined;
+    const entry = latest ? ocrCache?.get(latest.detail.digest) : undefined;
+    if (latest && entry) {
+      ocrCache?.prioritize(latest.detail.digest);
+      const wasSettled = entry.settledAt !== undefined;
+      const started = Date.now();
+      const reading = yield* until(entry.promise);
+      const waited = Date.now() - started;
+      if (entry.error) {
+        trace({ type: "meeting:ocr", digest: latest.detail.digest, cached: wasSettled, ms: waited, totalMs: (entry.settledAt ?? Date.now()) - entry.startedAt, error: entry.error });
+      } else if (reading) {
+        const noted = ocrNoteText(reading, ocrLines.get(snapshot.source));
+        text = noted.text;
+        notedLines = noted.lines;
+        trace({ type: "meeting:ocr", digest: latest.detail.digest, cached: wasSettled, ms: waited, totalMs: (entry.settledAt ?? Date.now()) - entry.startedAt, chars: text.length });
+      }
+    }
+    const detail = details.at(-1) ?? "";
+    const vars = {
+      source: snapshot.source,
+      capturedAt: callTime(capturedAtMs),
+      selectedAt: callTime(selectedAtMs),
+      age: `${(ageMs / 1000).toFixed(2)}s`,
+      detail,
+    };
+    return {
+      note: render("meeting.frame", { ...vars, reused: false, text }),
+      alreadyLiveNote: render("meeting.frame", { ...vars, reused: true, text: "" }),
+      ...(notedLines ? { notedLines } : {}),
+    };
+  }
 
   /** One turn: the agent that answers, each clause kept and spoken in its turn, and the spine fast-forwarded to
    *  what the agent's branch holds when the turn is over or talked over. `words` is what the reader said in it, in
@@ -584,33 +639,9 @@ function* meeting(
           ...(heard ? { utteranceId: heard.id } : {}),
           ...(words ? { text: words } : {}),
         });
-        const snapshot = request?.snapshot;
-        if (snapshot) {
-          const details = snapshot.moments.flatMap((m) => m.detailIds);
-          const latest = snapshot.observations.at(-1);
-          const atMs = latest ? Math.max(0, latest.endMs - openedAt) : window.offsetMs;
-          let text = "";
-          let notedLines: readonly string[] | undefined;
-          const entry = latest ? ocrCache?.get(latest.detail.digest) : undefined;
-          if (latest && entry) {
-            ocrCache?.prioritize(latest.detail.digest);
-            const wasSettled = entry.settledAt !== undefined;
-            const started = Date.now();
-            const reading = yield* until(entry.promise);
-            const waited = Date.now() - started;
-            if (entry.error) {
-              trace({ type: "meeting:ocr", digest: latest.detail.digest, cached: wasSettled, ms: waited, totalMs: (entry.settledAt ?? Date.now()) - entry.startedAt, error: entry.error });
-            } else if (reading) {
-              const noted = ocrNoteText(reading, ocrLines.get(snapshot.source));
-              text = noted.text;
-              notedLines = noted.lines;
-              trace({ type: "meeting:ocr", digest: latest.detail.digest, cached: wasSettled, ms: waited, totalMs: (entry.settledAt ?? Date.now()) - entry.startedAt, chars: text.length });
-            }
-          }
-          const at = `${Math.floor(atMs / 60000)}m${((atMs % 60000) / 1000).toFixed(2)}s`;
-          const detail = details.at(-1) ?? "";
-          const note = render("meeting.frame", { source: snapshot.source, at, detail, reused: false, text });
-          const alreadyLiveNote = render("meeting.frame", { source: snapshot.source, at, detail, reused: true, text: "" });
+        if (request) {
+          const snapshot = request.snapshot;
+          const { note, alreadyLiveNote, notedLines } = yield* frameNote(request);
           if (visual) {
             const visualAdmission = yield* visual.admitSnapshot(snapshot, note, { alreadyLiveNote });
             if (visualAdmission.kind === "admitted" && !visualAdmission.alreadyLive && notedLines) ocrLines.set(snapshot.source, notedLines);
@@ -795,6 +826,31 @@ function* meeting(
     if (!stopped) found.push({ task: wordsOf(task), findings: findings || "Nothing came of it.", movedOn: readerTurns > task.askedAt });
   }
 
+  /** A change admission pre-warms the spine without spawning a turn or speaking. */
+  function* prewarm(request: PerceptionAdmission): Operation<void> {
+    if (!visual) return;
+    const snapshot = request.snapshot;
+    const speech = yield* speechSignal;
+    const noted = yield* race([
+      call(function* () { return yield* frameNote(request); }),
+      call(function* () { yield* speech.next(); return null; }),
+    ]);
+    if (noted === null) return;
+    const { note, alreadyLiveNote, notedLines } = noted;
+    const visualAdmission = yield* visual.admitSnapshot(snapshot, note, { alreadyLiveNote });
+    if (visualAdmission.kind === "admitted" && !visualAdmission.alreadyLive && notedLines) ocrLines.set(snapshot.source, notedLines);
+    trace({
+      type: "meeting:prewarm",
+      requestId: request.id,
+      trigger: request.trigger,
+      outcome: visualAdmission.kind,
+      ...(visualAdmission.kind === "admitted"
+        ? { alreadyLive: visualAdmission.alreadyLive, moved: visualAdmission.moved }
+        : {}),
+      note: visualAdmission.kind === "admitted" && visualAdmission.alreadyLive ? alreadyLiveNote : note,
+    });
+  }
+
   const orchestrate: Orchestrator = function* (pool) {
     inPool = pool;
     trace({ type: "meeting:poolOpened", ms: Date.now() - openedAt });
@@ -806,15 +862,28 @@ function* meeting(
       // comes first: its wake, or one of the sub-agents at work stopping for good. A sub-agent that stopped while
       // a turn was being spoken is found here at once: waiting on one that is over answers immediately.
       while (heardSince.length === 0 && found.length === 0) {
+        if (pendingChange) {
+          const request = pendingChange;
+          pendingChange = null;
+          changeQueued = false;
+          trace({ type: "meeting:woke", by: "change" });
+          yield* prewarm(request);
+          continue;
+        }
         trace({ type: "meeting:waiting", for: "reader", tasks: [...delegated.keys()] });
         const first = yield* race([
-          call(function* (): Operation<{ over: boolean } | { n: number; final: Agent }> { return { over: (yield* somethingHeard.next()).done === true }; }),
-          ...[...delegated].map(([number, task]) => call(function* (): Operation<{ over: boolean } | { n: number; final: Agent }> {
+          call(function* (): Operation<{ over: boolean } | { n: number; final: Agent } | { change: true }> { return { over: (yield* somethingHeard.next()).done === true }; }),
+          ...([...delegated].map(([number, task]) => call(function* (): Operation<{ over: boolean } | { n: number; final: Agent } | { change: true }> {
             return { n: number, final: yield* pool.waitFor(task.agent) };
-          })),
+          }))),
+          call(function* (): Operation<{ over: boolean } | { n: number; final: Agent } | { change: true }> {
+            yield* changeWake.next();
+            return { change: true };
+          }),
         ]);
         if ("final" in first) { trace({ type: "meeting:woke", by: "found", task: first.n }); yield* worked(first.n, first.final); }
-        else if (first.over) { trace({ type: "meeting:woke", by: "over" }); return; }
+        else if ("over" in first && first.over) { trace({ type: "meeting:woke", by: "over" }); return; }
+        else if ("change" in first) trace({ type: "meeting:woke", by: "change" });
         else trace({ type: "meeting:woke", by: "heard" });
       }
       if (heardSince.length > 0) {
