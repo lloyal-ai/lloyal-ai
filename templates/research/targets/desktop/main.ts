@@ -179,7 +179,11 @@ app.whenReady().then(() => {
           return chosen;
         },
       },
-      window: { backgroundColor: color.ground },
+      window: {
+        backgroundColor: color.ground,
+        // Live screen capture runs in the renderer; keep sampling while the app is backgrounded or occluded.
+        webPreferences: { backgroundThrottling: false },
+      },
     });
     win.on("closed", () => { win = null; hideScreenBorder(); });
     win.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) hideScreenBorder(); });
