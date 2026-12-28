@@ -513,10 +513,13 @@ function* meeting(
   const changeWake = createQueue<void, void>();
   const speechSignal = createSignal<void, void>();
   const readerEndSignal = createSignal<void, void>();
+  const changeSignal = createSignal<void, void>();
   let readerEnded = false;
+  let speakingNow = false;
   yield* spawn(function* () {
     for (let next = yield* admission.requests.next(); !next.done; next = yield* admission.requests.next()) {
       pendingChange = next.value;
+      changeSignal.send();
       if (!changeQueued) { changeQueued = true; changeWake.add(); }
     }
   });
@@ -531,9 +534,12 @@ function* meeting(
         // How sure the listener was that the turn had ended, and how long after its last word it said so: one it
         // was not sure of is said only after a longer quiet.
         heardSince.push(fact);
+        speakingNow = false;
         somethingHeard.add();
         speechSignal.send();
       } else if (fact.type === "hearing" && fact.text.trim()) {
+        speakingNow = true;
+        speechSignal.send();
         // When the reader's words were first read, and whether they cut a reply: what barge-in is measured by.
         const track = stream.tracks.get(fact.track);
         const at = (sample: number): number | null => (track ? Math.round(Date.now() - (track.startedAt + (sample / track.sampleRate) * 1000)) : null);
@@ -840,55 +846,64 @@ function* meeting(
 
   /** A change admission pre-warms the spine without spawning a turn or speaking. */
   function* prewarm(pool: PoolContext, request: PerceptionAdmission): Operation<void> {
-    if (!visual || readerEnded || heardSince.length > 0) return;
+    const attention = visual;
+    if (!attention || readerEnded || speakingNow || heardSince.length > 0) return;
     const snapshot = request.snapshot;
     const began = Date.now();
-    const noteStarted = Date.now();
-    const noted = yield* race([
-      call(function* () { return yield* frameNote(request); }),
+    yield* race([
+      call(function* () {
+        const noteStarted = Date.now();
+        const { note, alreadyLiveNote, notedLines } = yield* frameNote(request);
+        const noteMs = Date.now() - noteStarted;
+        const admitStarted = Date.now();
+        const visualAdmission = yield* attention.admitSnapshot(snapshot, note, { alreadyLiveNote });
+        const admitMs = Date.now() - admitStarted;
+        if (visualAdmission.kind === "admitted" && !visualAdmission.alreadyLive && notedLines) ocrLines.set(snapshot.source, notedLines);
+        if (visualAdmission.kind === "admitted") {
+          try { yield* pool.evictOldMedia(6); }
+          catch (error) { if (!(error instanceof EvictionRefused)) throw error; }
+        }
+        trace({
+          type: "meeting:prewarm",
+          requestId: request.id,
+          trigger: request.trigger,
+          outcome: visualAdmission.kind,
+          ...(visualAdmission.kind === "admitted"
+            ? { alreadyLive: visualAdmission.alreadyLive, moved: visualAdmission.moved }
+            : {}),
+          note: visualAdmission.kind === "admitted" && visualAdmission.alreadyLive ? alreadyLiveNote : note,
+          ms: Date.now() - began,
+          noteMs,
+          admitMs,
+        });
+        return true;
+      }),
       call(function* () {
         return yield* scoped(function* () {
           const speech = yield* speechSignal;
           yield* speech.next();
-          return null;
+          return false;
         });
       }),
       call(function* () {
         return yield* scoped(function* () {
           const readerEnd = yield* readerEndSignal;
           yield* readerEnd.next();
-          return null;
+          return false;
+        });
+      }),
+      call(function* () {
+        return yield* scoped(function* () {
+          const change = yield* changeSignal;
+          yield* change.next();
+          return false;
         });
       }),
       ...([...delegated].map(([, task]) => call(function* () {
         yield* pool.waitFor(task.agent);
-        return null;
+        return false;
       }))),
     ]);
-    if (noted === null) return;
-    const noteMs = Date.now() - noteStarted;
-    const { note, alreadyLiveNote, notedLines } = noted;
-    const admitStarted = Date.now();
-    const visualAdmission = yield* visual.admitSnapshot(snapshot, note, { alreadyLiveNote });
-    const admitMs = Date.now() - admitStarted;
-    if (visualAdmission.kind === "admitted" && !visualAdmission.alreadyLive && notedLines) ocrLines.set(snapshot.source, notedLines);
-    trace({
-      type: "meeting:prewarm",
-      requestId: request.id,
-      trigger: request.trigger,
-      outcome: visualAdmission.kind,
-      ...(visualAdmission.kind === "admitted"
-        ? { alreadyLive: visualAdmission.alreadyLive, moved: visualAdmission.moved }
-        : {}),
-      note: visualAdmission.kind === "admitted" && visualAdmission.alreadyLive ? alreadyLiveNote : note,
-      ms: Date.now() - began,
-      noteMs,
-      admitMs,
-    });
-    if (visualAdmission.kind === "admitted") {
-      try { yield* pool.evictOldMedia(6); }
-      catch (error) { if (!(error instanceof EvictionRefused)) throw error; }
-    }
   }
 
   const orchestrate: Orchestrator = function* (pool) {

@@ -242,6 +242,8 @@ test("an idle screen change prewarms without starting a speaking turn", async ()
     },
   };
   let halt!: () => Promise<void>;
+  let markPrefillDone!: () => void;
+  const prefillDone = new Promise<void>((resolve) => { markPrefillDone = resolve; });
   try {
     const runPromise = runHarness({
       attachmentStore: store,
@@ -251,6 +253,14 @@ test("an idle screen change prewarms without starting a speaking turn", async ()
         yield* harness(ctx, events, commands);
       },
       utterances: [{ kind: "text", text: "Hello, this is the research desk.", inWords: true }],
+      instrument: (ctx) => {
+        const original = ctx._storePrefillMultimodal.bind(ctx);
+        ctx._storePrefillMultimodal = async (...args) => {
+          const result = await original(...args);
+          markPrefillDone();
+          return result;
+        };
+      },
       script: [
         { send: { type: "live:open", requestId: "call-1" } },
         {
@@ -269,7 +279,11 @@ test("an idle screen change prewarms without starting a speaking turn", async ()
     });
     await ocrStarted;
     releaseOcr();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await Promise.race([
+      prefillDone,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("prewarm did not finish")), 2_000)),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
     await halt();
     const run = await runPromise;
     const prewarms = run.trace.filter((ev) => ev.type === "meeting:prewarm") as { outcome?: string }[];
@@ -404,6 +418,138 @@ test("delegated task completion cancels a blocked prewarm and delivers findings"
     assert.ok(ocrStarted, "the prewarm was waiting on OCR when the task completed");
     assert.equal(run.trace.filter((ev) => ev.type === "meeting:prewarm").length, 0, "blocked prewarm cancelled on task completion");
     assert.ok(run.trace.some((ev) => ev.type === "meeting:turnStarted" && (ev as { from?: string }).from === "work"), "the finding was said");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** Partial speech before a final transcript cancels a prewarm blocked on OCR promptly. */
+test("partial speech cancels a blocked prewarm before the final transcript", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "meeting-visual-"));
+  const store = new FileAttachmentStore(dir);
+  const root = store.putAttachment({ representations: [store.putBlob(png(), "image/png")] });
+  let handOver: ((stream: string, channel: EngineChannel) => void) | undefined;
+  const shell: LiveChannels = { onChannel(listener) { handOver = listener; return () => { handOver = undefined; }; } };
+  const view = viewEnd();
+  let releaseOcr!: () => void;
+  const ocrGate = new Promise<void>((resolve) => { releaseOcr = resolve; });
+  let markOcrStarted!: () => void;
+  const ocrStarted = new Promise<void>((resolve) => { markOcrStarted = resolve; });
+  const ocr: Ocr = {
+    *read() {
+      markOcrStarted();
+      yield* until(ocrGate);
+      return { text: "screen text", lines: [{ text: "screen text", score: 0.9 }] };
+    },
+  };
+  let halt!: () => Promise<void>;
+  try {
+    const runPromise = runHarness({
+      attachmentStore: store,
+      harness: function* (ctx, events, commands) {
+        yield* LiveChannelsCtx.set(shell);
+        yield* Services.set({ ...((yield* Services.get()) ?? {}), speech: voice, transcription: listening(), "transcription-turn-detection": sureTurns, ocr });
+        yield* harness(ctx, events, commands);
+      },
+      utterances: [
+        { kind: "text", text: "Hello, this is the research desk.", inWords: true },
+        { kind: "text", text: "I can see the screen.", inWords: true },
+      ],
+      script: [
+        { send: { type: "live:open", requestId: "call-1" } },
+        {
+          on: (ev) => {
+            if (ev.type !== "live:opened") return false;
+            handOver?.(ev.stream, view.channel);
+            view.say({ type: "track", track: "user", participant: "user", sampleRate: 16_000 });
+            view.say({ type: "track", track: "screen", participant: "user", sampleRate: 1000, kind: "video", source: "screen" });
+            view.say({ type: "frames", track: "screen", roots: [root, root], times: [1000, 2000], detail: root, changedPixels: 100 });
+            return true;
+          },
+        },
+        { on: () => false },
+      ],
+      controls: (c) => { halt = c.halt; },
+    });
+    await ocrStarted;
+    // Speech begins, but no quiet tail or final heard arrives yet.
+    for (let i = 0; i < 9; i += 1) {
+      const startSample = i * 1600;
+      setTimeout(() => view.say({ type: "audio", track: "user", startSample, pcm: new Float32Array(1600).fill(1) }), i * 5);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    releaseOcr();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await halt();
+    const run = await runPromise;
+    assert.equal(run.trace.filter((ev) => ev.type === "meeting:prewarm").length, 0, "partial speech cancelled prewarm before final transcript");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+/** Speech arriving while prewarm is waiting on media admission cancels the prewarm promptly. */
+test("partial speech cancels a prewarm waiting on media admission", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "meeting-visual-"));
+  const store = new FileAttachmentStore(dir);
+  const root = store.putAttachment({ representations: [store.putBlob(png(), "image/png")] });
+  let handOver: ((stream: string, channel: EngineChannel) => void) | undefined;
+  const shell: LiveChannels = { onChannel(listener) { handOver = listener; return () => { handOver = undefined; }; } };
+  const view = viewEnd();
+  const ocr: Ocr = { *read() { return { text: "screen text", lines: [{ text: "screen text", score: 0.9 }] }; } };
+  let markPrefillStarted!: () => void;
+  const prefillStarted = new Promise<void>((resolve) => { markPrefillStarted = resolve; });
+  let releasePrefill!: () => void;
+  const prefillGate = new Promise<void>((resolve) => { releasePrefill = resolve; });
+  let halt!: () => Promise<void>;
+  try {
+    const runPromise = runHarness({
+      attachmentStore: store,
+      harness: function* (ctx, events, commands) {
+        yield* LiveChannelsCtx.set(shell);
+        yield* Services.set({ ...((yield* Services.get()) ?? {}), speech: voice, transcription: listening(), "transcription-turn-detection": sureTurns, ocr });
+        yield* harness(ctx, events, commands);
+      },
+      utterances: [
+        { kind: "text", text: "Hello, this is the research desk.", inWords: true },
+        { kind: "text", text: "I can see the screen.", inWords: true },
+      ],
+      instrument: (ctx) => {
+        const original = ctx._storePrefillMultimodal.bind(ctx);
+        ctx._storePrefillMultimodal = async (...args) => {
+          markPrefillStarted();
+          await prefillGate;
+          return original(...args);
+        };
+      },
+      script: [
+        { send: { type: "live:open", requestId: "call-1" } },
+        {
+          on: (ev) => {
+            if (ev.type !== "live:opened") return false;
+            handOver?.(ev.stream, view.channel);
+            view.say({ type: "track", track: "user", participant: "user", sampleRate: 16_000 });
+            view.say({ type: "track", track: "screen", participant: "user", sampleRate: 1000, kind: "video", source: "screen" });
+            view.say({ type: "frames", track: "screen", roots: [root, root], times: [1000, 2000], detail: root, changedPixels: 100 });
+            return true;
+          },
+        },
+        { on: () => false },
+      ],
+      controls: (c) => { halt = c.halt; },
+    });
+    await prefillStarted;
+    for (let i = 0; i < 9; i += 1) {
+      const startSample = i * 1600;
+      setTimeout(() => view.say({ type: "audio", track: "user", startSample, pcm: new Float32Array(1600).fill(1) }), i * 5);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    releasePrefill();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await halt();
+    const run = await runPromise;
+    assert.equal(run.trace.filter((ev) => ev.type === "meeting:prewarm").length, 0, "partial speech cancelled prewarm during admission");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
